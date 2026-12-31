@@ -16,6 +16,15 @@ tasks:
     cmds:
       - bun test
 
+  test:proton:
+    desc: Run the pass-cli adapter against a real Proton vault, in Docker (see the README)
+    preconditions:
+      - sh: test -n "$PROTON_PASS_PERSONAL_ACCESS_TOKEN"
+        msg: PROTON_PASS_PERSONAL_ACCESS_TOKEN is not set
+    cmds:
+      - docker build --target proton-test --tag protonpass-vault-bridge:proton-test .
+      - docker run --rm --env PROTON_PASS_PERSONAL_ACCESS_TOKEN protonpass-vault-bridge:proton-test
+
   typecheck:
     desc: Check types
     cmds:

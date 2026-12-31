@@ -4,7 +4,7 @@ Expose a Proton Pass vault through a read-only API compatible with HashiCorp Vau
 
 **Scope.** The Vault API is a de facto standard: OpenBao and OVHcloud Secret Manager, among others, offer it too. The bridge therefore targets any client that reads KV v2 with a token. Dokploy is the first use case, and the only one tested. The rest of the Vault API is not covered.
 
-**Progress.** Steps 0, 1 and 2 are done. Next: step 3, the `pass-cli` adapter.
+**Progress.** Steps 0, 1 and 2 are done. Step 3 is written and tested with a fake CLI; it still has to pass against a real vault (`task test:proton`).
 
 Checked against the code of Dokploy v0.32.2 (commit `9c7844a`) and `pass-cli` 2.8.2 (commit `45a4ae3`). Access to Proton was tested with a real account on December 31, 2026 (results under step 0).
 
@@ -38,7 +38,7 @@ DB_PASSWORD=${{vault.proton.apps/blog:DB_PASSWORD}}
 
 Domain rules:
 
-- Field names are case-sensitive. Custom fields are exposed, plus `username`, `password`, `email` and `note` when they are filled in.
+- Field names are case-sensitive. Custom fields are exposed, plus a login's `username`, `password` and `email`, and any item's `note`, when they are filled in. In a custom item, a field inside a section is named `Section.FIELD`, as the CLI does.
 - Two items at the same path, or two fields with the same name in an item: an explicit error, never "first match wins" as the CLI does.
 - A title or folder containing `/` or `}`, or a field containing `:` or `}`, cannot be referenced from Dokploy: it is skipped and reported in the logs, by name only.
 - Trashed items and TOTP fields are excluded.
@@ -104,12 +104,15 @@ protonpass-vault-bridge/
 │   ├── domain/       secret.ts  catalog.ts  errors.ts
 │   ├── usecases/     load-catalog.ts  read-secret.ts  list-keys.ts  check-access.ts
 │   ├── ports/        secret-source.ts  logger.ts
-│   ├── adapters/     pass-cli-secret-source.ts  bun-command-runner.ts  cached-secret-source.ts
+│   ├── adapters/     pass-cli-secret-source.ts  pass-cli-items.ts  pass-cli-env.ts  command-runner.ts
+│   │                 bun-command-runner.ts  cached-secret-source.ts  json-logger.ts
+│   ├── config.ts     environment variables
 │   ├── app.ts        KV v2 routes, no Bun.* or process.env
 │   └── entry.bun.ts  composition root
 └── test/
     ├── contract/     secret-source.contract.ts  dokploy.contract.test.ts
     ├── fakes/        in-memory-secret-source.ts  recording-logger.ts  fake-pass-cli.ts
+    ├── proton/       tests against a real vault
     ├── fixtures/     anonymized pass-cli responses
     └── vendor/       dokploy/
 ```
@@ -146,7 +149,7 @@ If a field is missing from an existing item, the route returns 200 and Dokploy r
 | `SecretSource` contract, run against `InMemory` and against `PassCli` + `FakePassCli` | both adapters behave the same | `task test` |
 | `PassCliSecretSource` alone | logging in again, single retry, deadline, invalid JSON | `task test` |
 | **Dokploy contract**: Dokploy's real `hashicorp.ts` client calls our server | actual compatibility: connection test, reads, autocomplete | `task test` |
-| `SecretSource` contract against a real Proton test vault | our fixtures still match reality | `task test:proton`, manually |
+| `PassCliSecretSource` against a real Proton test vault, in Docker | our fixtures still match reality | `task test:proton`, manually |
 
 Dokploy's client is copied into `test/vendor` with its version and its Apache 2.0 notice. `task dokploy:diff` compares it with the latest version, to spot a change before upgrading Dokploy.
 
@@ -173,6 +176,7 @@ Dokploy's client is copied into `test/vendor` with its version and its Apache 2.
 | `PROTON_VAULT_NAME` | vault to expose | `Dokploy` |
 | `KV_MOUNT` | "KV Mount" in Dokploy | `secret` |
 | `CACHE_TTL_SECONDS` | freshness of the secrets | `30` |
+| `PORT` | listening port | `8200` |
 
 ## 7. Steps
 
@@ -192,6 +196,7 @@ Takeaways:
 - The vault identifier (`share_id`) differs between the account and the token. The bridge therefore refers to the vault by name.
 - A first `pat access grant` by vault name was refused (`NotAllowed`), then accepted with a new token and the vault identifier. Cause unknown.
 - According to the CLI's code, if reading the folders fails, `folders` is simply missing from the JSON, without an error. An item whose `folder_id` cannot be found must therefore yield `invalid_response`, never a path at the root.
+- The CLI's `stderr` tells a refused token (`This personal access token is invalid, expired or has been deleted.`) from a network failure (`failed to connect to host`). Any other login failure counts as `unavailable`.
 
 Anonymized fixture: `test/fixtures/item-list.json`.
 
@@ -199,7 +204,7 @@ Anonymized fixture: `test/fixtures/item-list.json`.
 
 **2. Vault API** (done), validated by Dokploy's client. *Done when* the Dokploy contract passes without Proton.
 
-**3. `pass-cli` adapter**, with `FakePassCli`, caching and logging in again. *Done when* the `SecretSource` contract passes against both adapters, then against the real vault.
+**3. `pass-cli` adapter** (written, real vault pending), with `FakePassCli`, caching and logging in again. *Done when* the `SecretSource` contract passes against both adapters, then against the real vault.
 
 **4. Container**: Dockerfile, `compose.yaml`, dedicated network. If the image is published, it will bundle `pass-cli`, which is under GPL v3: include its license and a link to the sources of the exact version. *Done when* the test button is green in Dokploy, and a container on `dokploy-network` cannot reach the bridge.
 

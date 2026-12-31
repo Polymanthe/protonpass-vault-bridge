@@ -8,10 +8,15 @@ export interface SecretSourceHarness {
   /** A source backed by a vault that contains `bridgeTestVault`. */
   filled(): SecretSource;
   empty(): SecretSource;
-  failing(kind: SourceErrorKind): SecretSource;
+  failing(kind: FailureKind): SecretSource;
+  /** A source that never answers. */
+  hanging(): SecretSource;
 }
 
-const kinds: SourceErrorKind[] = ["unauthorized", "unavailable", "timeout", "invalid_response"];
+/** Timeouts come from the caller's signal, not from the source: they have their own tests. */
+export type FailureKind = Exclude<SourceErrorKind, "timeout">;
+
+const kinds: FailureKind[] = ["unauthorized", "unavailable", "invalid_response"];
 
 const byPath = (secrets: readonly Secret[]) =>
   [...secrets].sort((a, b) => a.path.join("/").localeCompare(b.path.join("/")));
@@ -39,11 +44,19 @@ export const describeSecretSource = (name: string, harness: SecretSourceHarness)
       expect((error as SourceError).kind).toBe(kind);
     });
 
-    test("rejects with timeout when the load is aborted", async () => {
+    test("rejects with timeout when already aborted", async () => {
       const error = await harness
         .filled()
         .load(AbortSignal.abort())
         .catch((e: unknown) => e);
+      expect((error as SourceError).kind).toBe("timeout");
+    });
+
+    test("rejects with timeout when aborted while loading", async () => {
+      const controller = new AbortController();
+      const loading = harness.hanging().load(controller.signal);
+      setTimeout(() => controller.abort(), 5);
+      const error = await loading.catch((e: unknown) => e);
       expect((error as SourceError).kind).toBe("timeout");
     });
   });
