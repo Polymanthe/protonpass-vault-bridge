@@ -14,8 +14,8 @@ export class InMemorySecretSource implements SecretSource {
 
   async load(signal: AbortSignal): Promise<readonly Secret[]> {
     this.loads++;
-    if (signal.aborted) throw new SourceError("timeout", "Chargement annulé");
-    if (this.failure) throw new SourceError(this.failure, `Échec simulé : ${this.failure}`);
+    if (signal.aborted) throw new SourceError("timeout", "Load aborted");
+    if (this.failure) throw new SourceError(this.failure, `Simulated failure: ${this.failure}`);
     return this.secrets;
   }
 }

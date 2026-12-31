@@ -5,8 +5,8 @@ export const secret = (path: string[], fields: Record<string, string> = {}): Sec
   fields: Object.entries(fields).map(([name, value]) => ({ name, value })),
 });
 
-/** Le même coffre que test/fixtures/item-list.json. */
+/** The same vault as test/fixtures/item-list.json. */
 export const bridgeTestVault: Secret[] = [
-  secret(["blog"], { DB_PASSWORD: "faux-mdp", API_URL: "https://exemple.test" }),
-  secret(["apps", "n8n"], { DB_PASSWORD: "faux-mdp-2" }),
+  secret(["blog"], { DB_PASSWORD: "fake-password", API_URL: "https://example.test" }),
+  secret(["apps", "n8n"], { DB_PASSWORD: "fake-password-2" }),
 ];

@@ -1,7 +1,7 @@
 {
   "name": "protonpass-vault-bridge",
   "version": "0.1.0",
-  "description": "Expose un coffre Proton Pass via une API compatible HashiCorp Vault KV v2, en lecture seule",
+  "description": "Expose a Proton Pass vault through a read-only API compatible with HashiCorp Vault KV v2",
   "license": "Apache-2.0",
   "private": true,
   "type": "module",

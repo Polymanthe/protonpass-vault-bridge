@@ -1,9 +1,9 @@
-# Client Vault de Dokploy
+# Dokploy's Vault client
 
-`hashicorp.ts` et `types.ts` sont copiés sans modification de
-[Dokploy](https://github.com/Dokploy/dokploy) v0.32.2 (commit `9c7844a`), dossier
-`packages/server/src/utils/vault`. `schema.ts` est un extrait réduit au fournisseur HashiCorp.
+`hashicorp.ts` and `types.ts` are unmodified copies from
+[Dokploy](https://github.com/Dokploy/dokploy) v0.32.2 (commit `9c7844a`), directory
+`packages/server/src/utils/vault`. `schema.ts` is an excerpt reduced to the HashiCorp provider.
 
-Copyright 2026-present Dokploy Technology, Inc. Licence Apache 2.0, voir `LICENSE.MD`.
+Copyright 2026-present Dokploy Technology, Inc. Apache License 2.0, see `LICENSE.MD`.
 
-Ces fichiers ne servent qu'aux tests. `task dokploy:diff` les compare à la dernière version.
+These files are only used by the tests. `task dokploy:diff` compares them with the latest version.

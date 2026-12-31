@@ -1,23 +1,25 @@
 # protonpass-vault-bridge
 
-Passerelle en lecture seule : API compatible HashiCorp Vault KV v2 devant un coffre Proton Pass. Le plan, les décisions et l'avancement sont dans `docs/plan.md` : le lire avant toute évolution.
+Read-only bridge: an API compatible with HashiCorp Vault KV v2 in front of a Proton Pass vault. The plan, decisions and progress live in `docs/plan.md`: read it before making any change.
 
-## Architecture hexagonale
+The repository is written in English: code, comments, tests, docs and commit messages.
 
-- `src/domain`, `src/usecases`, `src/ports` : TypeScript pur, aucune I/O, aucune dépendance.
-- `src/app.ts` : adaptateur primaire HTTP. Pas de `Bun.*` ni de `process.env` hors `src/adapters` et `src/entry.bun.ts`.
-- Le cœur ne connaît ni Proton, ni Dokploy, ni la notion d'environnement (prod, staging) : une instance expose un coffre.
+## Hexagonal architecture
 
-## Règles non négociables
+- `src/domain`, `src/usecases`, `src/ports`: pure TypeScript, no I/O, no dependencies.
+- `src/app.ts`: HTTP primary adapter. No `Bun.*` or `process.env` outside `src/adapters` and `src/entry.bun.ts`.
+- The core knows nothing about Proton, Dokploy or environments (prod, staging): one instance exposes one vault.
 
-1. Jamais une valeur de secret ni un token dans un log, un message d'erreur ou un argument de processus.
-2. Une ambiguïté (doublon, dossier introuvable) est une erreur, jamais « le premier trouvé ».
-3. Aucune route n'écrit.
-4. Dépôt public : fixtures anonymisées, fausses valeurs seulement.
+## Non-negotiable rules
+
+1. Never put a secret value or a token in a log, an error message or a process argument.
+2. Ambiguity (duplicate, unknown folder) is an error, never "first match wins".
+3. No route writes.
+4. Public repository: anonymized fixtures and fake values only.
 
 ## Tests
 
-`task check` doit passer avant un commit.
+`task check` must pass before a commit.
 
-- Une suite de contrat par port (`test/contract`), jouée contre chaque adaptateur.
-- `test/vendor/dokploy` est copié tel quel : ne pas le modifier. `task dokploy:diff` repère un changement en amont.
+- One contract suite per port (`test/contract`), run against every adapter.
+- `test/vendor/dokploy` is copied as is: do not edit it. `task dokploy:diff` detects upstream changes.

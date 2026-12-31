@@ -1,74 +1,74 @@
-# protonpass-vault-bridge : plan
+# protonpass-vault-bridge: plan
 
-Expose un coffre Proton Pass via une API compatible HashiCorp Vault KV v2, en lecture seule.
+Expose a Proton Pass vault through a read-only API compatible with HashiCorp Vault KV v2.
 
-**Portée.** L'API de Vault sert de standard de fait : OpenBao et OVHcloud Secret Manager, entre autres, la proposent aussi. La passerelle vise donc tout client qui lit du KV v2 avec un token. Dokploy est le premier usage, et le seul testé. Le reste de l'API de Vault n'est pas couvert.
+**Scope.** The Vault API is a de facto standard: OpenBao and OVHcloud Secret Manager, among others, offer it too. The bridge therefore targets any client that reads KV v2 with a token. Dokploy is the first use case, and the only one tested. The rest of the Vault API is not covered.
 
-**Avancement.** Étapes 0, 1 et 2 faites. Prochaine : l'étape 3, l'adaptateur `pass-cli`.
+**Progress.** Steps 0, 1 and 2 are done. Next: step 3, the `pass-cli` adapter.
 
-Vérifié dans le code de Dokploy v0.32.2 (commit `9c7844a`) et de `pass-cli` 2.8.2 (commit `45a4ae3`). L'accès à Proton a été testé avec un vrai compte le 31 décembre 2026 (résultats à l'étape 0).
+Checked against the code of Dokploy v0.32.2 (commit `9c7844a`) and `pass-cli` 2.8.2 (commit `45a4ae3`). Access to Proton was tested with a real account on December 31, 2026 (results under step 0).
 
-## 1. Ce que le code nous impose
+## 1. What the code imposes
 
-| Constat | Conséquence |
+| Finding | Consequence |
 |---|---|
-| Proton ne documente pas d'API HTTP publique pour lire les secrets : le point d'entrée officiel est `pass-cli`, qui gère aussi le déchiffrement. | L'adaptateur réel lance `pass-cli`. Le faux adaptateur imite la CLI, pas une API REST. |
-| Pour l'autocomplétion, Dokploy liste les clés puis relit chaque secret un par un (200 entrées, 4 niveaux au plus). | Lire le coffre en un seul appel, puis servir depuis la mémoire. |
-| `pass-cli item list --show-secrets --output json` renvoie tout le coffre, dossiers compris. Refusé aux jetons « agent ». | Un jeton d'accès personnel classique, sur un coffre dédié. |
-| Dokploy abandonne après 15 s. | Délai interne de 12 s, et préchargement au démarrage. |
-| Une session par jeton dure 2 h, et la CLI sort en code 1 pour toutes ses erreurs. | Reconnexion préventive avant 2 h, plus une seule nouvelle tentative en cas d'échec. Toujours `logout --force` puis `login`. |
-| Dokploy n'affiche que le code HTTP, pas notre message d'erreur. | Des codes distincts, et le détail dans les logs du conteneur. |
-| `dokploy-network` est partagé par Dokploy et les applications qui y sont rattachées. | Un réseau dédié : sans domaine public ne veut pas dire « visible par Dokploy seul ». |
+| Proton documents no public HTTP API for reading secrets: the official entry point is `pass-cli`, which also handles decryption. | The real adapter runs `pass-cli`. The fake one imitates the CLI, not a REST API. |
+| For autocomplete, Dokploy lists the keys, then reads each secret one by one (at most 200 entries and 4 levels). | Read the vault in a single call, then serve from memory. |
+| `pass-cli item list --show-secrets --output json` returns the whole vault, folders included. Refused for "agent" tokens. | A regular personal access token, on a dedicated vault. |
+| Dokploy gives up after 15 s. | A 12 s internal deadline, and preloading at startup. |
+| A token session lasts 2 h, and the CLI exits with code 1 for all its errors. | Log in again before the 2 h are up, plus a single retry on failure. Always `logout --force`, then `login`. |
+| Dokploy only shows the HTTP status, not our error message. | Distinct status codes, with details in the container logs. |
+| `dokploy-network` is shared by Dokploy and the applications attached to it. | A dedicated network: having no public domain does not mean "visible to Dokploy only". |
 
-## 2. Convention côté Proton Pass
+## 2. Proton Pass conventions
 
-Un coffre `Dokploy`, un élément par application, un champ personnalisé masqué par variable. Les dossiers deviennent des chemins.
+One `Dokploy` vault, one item per application, one hidden custom field per variable. Folders become paths.
 
 ```
-Coffre « Dokploy »
-└── apps/                      dossier (facultatif)
-    └── blog                élément
-        ├── DB_PASSWORD        champ masqué
-        └── SESSION_SECRET     champ masqué
+"Dokploy" vault
+└── apps/                      folder (optional)
+    └── blog                   item
+        ├── DB_PASSWORD        hidden field
+        └── SESSION_SECRET     hidden field
 ```
 
 ```
 DB_PASSWORD=${{vault.proton.apps/blog:DB_PASSWORD}}
 ```
 
-Règles du domaine :
+Domain rules:
 
-- Le nom de champ respecte la casse. Sont exposés les champs personnalisés, plus `username`, `password`, `email` et `note` s'ils sont remplis.
-- Deux éléments au même chemin, ou deux champs au même nom dans un élément : erreur explicite, jamais « le premier trouvé » comme le fait la CLI.
-- Un titre ou un dossier contenant `/` ou `}`, ou un champ contenant `:` ou `}`, ne peut pas être référencé depuis Dokploy : il est ignoré et signalé dans les logs, par son nom seulement.
-- Les éléments à la corbeille et les champs TOTP sont exclus.
+- Field names are case-sensitive. Custom fields are exposed, plus `username`, `password`, `email` and `note` when they are filled in.
+- Two items at the same path, or two fields with the same name in an item: an explicit error, never "first match wins" as the CLI does.
+- A title or folder containing `/` or `}`, or a field containing `:` or `}`, cannot be referenced from Dokploy: it is skipped and reported in the logs, by name only.
+- Trashed items and TOTP fields are excluded.
 
-## 3. Architecture hexagonale
+## 3. Hexagonal architecture
 
 ```
-  Dokploy ──HTTP──▶ app.ts (KV v2)          adaptateur primaire
+  Dokploy ──HTTP──▶ app.ts (KV v2)          primary adapter
                        │
                        ▼
-        readSecret · listKeys · checkAccess  cas d'usage
+        readSecret · listKeys · checkAccess  use cases
                        │
                        ▼
-                  SecretSource               port secondaire
+                  SecretSource               secondary port
              ┌─────────┴──────────┐
              ▼                    ▼
      PassCliSecretSource   InMemorySecretSource
              │
              ▼
-        CommandRunner                        frontière technique
+        CommandRunner                        technical boundary
       ┌──────┴───────┐
       ▼              ▼
- BunCommandRunner  FakePassCli               vrai processus / imitation
+ BunCommandRunner  FakePassCli               real process / fake
 ```
 
-Le port tient en une méthode :
+The port is a single method:
 
 ```ts
 export interface SecretSource {
-  /** Tout le coffre, déjà déchiffré. Rejette avec une SourceError typée. */
+  /** The whole vault, already decrypted. Rejects with a SourceError. */
   load(signal: AbortSignal): Promise<readonly Secret[]>;
 }
 
@@ -80,20 +80,20 @@ export interface Secret {
 export type SourceErrorKind = "unauthorized" | "unavailable" | "timeout" | "invalid_response";
 ```
 
-Les champs restent une liste, et non un objet, pour que le domaine puisse détecter les doublons.
+Fields stay a list, not an object, so that the domain can detect duplicates.
 
-`CachedSecretSource` enveloppe n'importe quelle source : un cache court et un seul chargement à la fois, même si Dokploy envoie 50 requêtes en parallèle. Il ne connaît pas Proton.
+`CachedSecretSource` wraps any source: a short-lived cache and a single load at a time, even if Dokploy sends 50 requests in parallel. It knows nothing about Proton.
 
-### Deux niveaux d'imitation
+### Two levels of fakes
 
-- **`InMemorySecretSource`** remplace Proton en entier. Il sert aux cas d'usage et au contrat HTTP, sans processus ni réseau.
-- **`FakePassCli`** remplace seulement l'exécution de la commande. Il répond à `login`, `logout` et `item list` avec des JSON enregistrés puis anonymisés, et simule session expirée, jeton révoqué, lenteur et JSON invalide. C'est lui qui teste notre vrai code d'accès à Proton.
+- **`InMemorySecretSource`** replaces Proton entirely. It serves the use cases and the HTTP contract, with no process or network.
+- **`FakePassCli`** only replaces command execution. It answers `login`, `logout` and `item list` with recorded, anonymized JSON, and simulates an expired session, a revoked token, slowness and invalid JSON. It is what exercises our real Proton access code.
 
-Avec le premier seul, l'analyse du JSON et la reconnexion ne seraient jamais testées.
+With the first one alone, JSON parsing and logging in again would never be tested.
 
-### Arborescence
+### Layout
 
-Bun, Hono, Biome et Taskfile, en un seul paquet : il n'y a qu'une application.
+Bun, Hono, Biome and Taskfile, in a single package: there is only one application.
 
 ```
 protonpass-vault-bridge/
@@ -105,122 +105,122 @@ protonpass-vault-bridge/
 │   ├── usecases/     load-catalog.ts  read-secret.ts  list-keys.ts  check-access.ts
 │   ├── ports/        secret-source.ts  logger.ts
 │   ├── adapters/     pass-cli-secret-source.ts  bun-command-runner.ts  cached-secret-source.ts
-│   ├── app.ts        routes KV v2, sans Bun.* ni process.env
-│   └── entry.bun.ts  point de composition
+│   ├── app.ts        KV v2 routes, no Bun.* or process.env
+│   └── entry.bun.ts  composition root
 └── test/
     ├── contract/     secret-source.contract.ts  dokploy.contract.test.ts
     ├── fakes/        in-memory-secret-source.ts  recording-logger.ts  fake-pass-cli.ts
-    ├── fixtures/     réponses pass-cli anonymisées
+    ├── fixtures/     anonymized pass-cli responses
     └── vendor/       dokploy/
 ```
 
-## 4. Contrat HTTP
+## 4. HTTP contract
 
-Toutes les routes `/v1` exigent `X-Vault-Token`, comparé en temps constant.
+Every `/v1` route requires `X-Vault-Token`, compared in constant time.
 
-| Route | Réponse |
+| Route | Response |
 |---|---|
-| `GET /v1/auth/token/lookup-self` | 200 si le token est bon **et** si Proton répond |
-| `GET /v1/secret/data/<chemin>` | `{ "data": { "data": { "CHAMP": "valeur" } } }` |
-| `GET /v1/secret/metadata[/<chemin>]?list=true` | `{ "data": { "keys": ["apps/", "partage"] } }` |
-| `GET /healthz` | 200 si le processus tourne, sans appeler Proton |
+| `GET /v1/auth/token/lookup-self` | 200 if the token is right **and** Proton responds |
+| `GET /v1/secret/data/<path>` | `{ "data": { "data": { "FIELD": "value" } } }` |
+| `GET /v1/secret/metadata[/<path>]?list=true` | `{ "data": { "keys": ["apps/", "shared"] } }` |
+| `GET /healthz` | 200 if the process is running, without calling Proton |
 
-| Situation | Code |
+| Situation | Status |
 |---|---|
-| Encodage du chemin invalide, `metadata` sans `list=true` | 400 |
-| Token absent ou faux | 403 |
-| Chemin inconnu | 404 |
-| Méthode autre que `GET` | 405 |
-| Élément ou champ en double | 409 |
-| Réponse de Proton illisible | 502 |
-| Proton indisponible, jeton Proton expiré ou révoqué | 503 |
-| Délai dépassé | 504 |
+| Invalid path encoding, `metadata` without `list=true` | 400 |
+| Missing or wrong token | 403 |
+| Unknown path | 404 |
+| Method other than `GET` | 405 |
+| Duplicate item or field | 409 |
+| Unreadable response from Proton | 502 |
+| Proton unavailable, Proton token expired or revoked | 503 |
+| Deadline exceeded | 504 |
 
-Si un champ manque dans un élément existant, la route répond 200 et Dokploy signale lui-même le champ absent. Aucune route n'écrit.
+If a field is missing from an existing item, the route returns 200 and Dokploy reports the missing field itself. No route writes.
 
 ## 5. Tests
 
-| Suite | Ce qu'elle prouve | Quand |
+| Suite | What it proves | When |
 |---|---|---|
-| Domaine et cas d'usage, avec `InMemorySecretSource` | chemins, doublons, exclusions | `task test` |
-| Contrat `SecretSource`, joué sur `InMemory` et sur `PassCli` + `FakePassCli` | les deux adaptateurs se comportent pareil | `task test` |
-| `PassCliSecretSource` seul | reconnexion, une seule nouvelle tentative, délai, JSON invalide | `task test` |
-| **Contrat Dokploy** : le vrai client `hashicorp.ts` de Dokploy appelle notre serveur | compatibilité réelle : test de connexion, lecture, autocomplétion | `task test` |
-| Contrat `SecretSource` sur un vrai coffre Proton de test | nos fixtures ressemblent encore à la réalité | `task test:proton`, à la main |
+| Domain and use cases, with `InMemorySecretSource` | paths, duplicates, exclusions | `task test` |
+| `SecretSource` contract, run against `InMemory` and against `PassCli` + `FakePassCli` | both adapters behave the same | `task test` |
+| `PassCliSecretSource` alone | logging in again, single retry, deadline, invalid JSON | `task test` |
+| **Dokploy contract**: Dokploy's real `hashicorp.ts` client calls our server | actual compatibility: connection test, reads, autocomplete | `task test` |
+| `SecretSource` contract against a real Proton test vault | our fixtures still match reality | `task test:proton`, manually |
 
-Le client de Dokploy est copié dans `test/vendor` avec sa version et sa mention de licence Apache 2.0. `task dokploy:diff` le comparera à la dernière version, pour repérer un changement avant de mettre Dokploy à jour.
+Dokploy's client is copied into `test/vendor` with its version and its Apache 2.0 notice. `task dokploy:diff` compares it with the latest version, to spot a change before upgrading Dokploy.
 
-## 6. Sécurité et exploitation
+## 6. Security and operations
 
-- **Réseau.** Un réseau overlay `dokploy-secrets`, rejoint seulement par Dokploy et la passerelle. Aucun port publié, aucun domaine.
+- **Network.** A `dokploy-secrets` overlay network, joined only by Dokploy and the bridge. No published port, no domain.
   ```
   docker network create --driver overlay --attachable dokploy-secrets
   docker service update --network-add dokploy-secrets dokploy
   ```
-  La seconde commande redémarre l'interface Dokploy. La mise à jour intégrée change l'image du service sans toucher à ses réseaux ; une réinstallation demanderait de la relancer.
-- **Droits Proton.** Un jeton en rôle `viewer`, limité au coffre `Dokploy`.
-- **Le secret de départ.** Le jeton Proton et le token de la passerelle doivent bien vivre quelque part : dans les variables du service, donc dans Dokploy. Un administrateur du serveur peut les lire. Le gain est de n'avoir plus qu'un accès, en lecture seule et révocable, au lieu de tous les secrets.
-- **Expiration.** Un an au plus. Prévoir un rappel un mois avant : le renouvellement invalide aussitôt l'ancien jeton.
-- **Conteneur.** Utilisateur non root, système de fichiers en lecture seule, session `pass-cli` en `tmpfs`, télémétrie coupée, binaire à version fixe avec empreinte vérifiée.
-- **Processus.** Le jeton passe par variable d'environnement, jamais en argument.
-- **Logs.** Chemins, codes et durées. Jamais une valeur, ni la sortie brute de `pass-cli`. Un test le vérifie.
-- **Panne de Proton.** Le déploiement échoue avec une 503. Les applications déjà lancées ne sont pas touchées.
+  The second command restarts the Dokploy UI. The built-in updater changes the service image without touching its networks; after a reinstall it would have to be run again.
+- **Proton permissions.** A token with the `viewer` role, limited to the `Dokploy` vault.
+- **The initial secret.** The Proton token and the bridge token have to live somewhere: in the service's variables, hence in Dokploy. A server administrator can read them. The gain is having a single read-only, revocable credential there instead of every secret.
+- **Expiration.** One year at most. Set a reminder one month ahead: renewing invalidates the old token immediately.
+- **Container.** Non-root user, read-only filesystem, `pass-cli` session in `tmpfs`, telemetry off, pinned binary with a verified checksum.
+- **Processes.** The token is passed through an environment variable, never as an argument.
+- **Logs.** Paths, status codes and durations. Never a value, nor the raw output of `pass-cli`. A test checks this.
+- **Proton outage.** The deployment fails with a 503. Running applications are not affected.
 
-| Variable | Rôle | Défaut |
+| Variable | Purpose | Default |
 |---|---|---|
-| `BRIDGE_TOKEN` | token saisi dans Dokploy, 32 caractères minimum | obligatoire |
-| `PROTON_PASS_PERSONAL_ACCESS_TOKEN` | jeton Proton | obligatoire |
-| `PROTON_VAULT_NAME` | coffre à exposer | `Dokploy` |
-| `KV_MOUNT` | « KV Mount » dans Dokploy | `secret` |
-| `CACHE_TTL_SECONDS` | fraîcheur des secrets | `30` |
+| `BRIDGE_TOKEN` | token entered in Dokploy, at least 32 characters | required |
+| `PROTON_PASS_PERSONAL_ACCESS_TOKEN` | Proton token | required |
+| `PROTON_VAULT_NAME` | vault to expose | `Dokploy` |
+| `KV_MOUNT` | "KV Mount" in Dokploy | `secret` |
+| `CACHE_TTL_SECONDS` | freshness of the secrets | `30` |
 
-## 7. Étapes
+## 7. Steps
 
-**0. Lever les inconnues.** Faite le 31 décembre 2026, avec `pass-cli` 2.8.2, dans un conteneur `debian:bookworm-slim`.
+**0. Clear the unknowns.** Done on December 31, 2026, with `pass-cli` 2.8.2 in a `debian:bookworm-slim` container.
 
-| Question | Résultat |
+| Question | Result |
 |---|---|
-| L'abonnement donne-t-il accès à la CLI et aux jetons ? | Oui. |
-| Connexion par jeton, sans navigateur ? | Oui, en 1,2 s. |
-| Le jeton est-il cloisonné ? | Oui, il ne voit que le coffre accordé. |
-| Lecture du coffre en un appel avec un jeton `viewer` ? | Oui, en 1,9 s, dossiers compris. |
-| Se reconnecter par-dessus une session ? | Non : `login` répond « Already authenticated », même si la session n'existe plus côté Proton (`non-existent session`). |
-| `logout --force` puis `login` ? | Fonctionne, en 0,6 s. |
+| Does the subscription include the CLI and tokens? | Yes. |
+| Token login without a browser? | Yes, in 1.2 s. |
+| Is the token scoped? | Yes, it only sees the vault it was granted. |
+| Reading the vault in one call with a `viewer` token? | Yes, in 1.9 s, folders included. |
+| Logging in over an existing session? | No: `login` answers "Already authenticated", even if the session no longer exists on Proton's side (`non-existent session`). |
+| `logout --force`, then `login`? | Works, in 0.6 s. |
 
-À retenir :
-- L'identifiant du coffre (`share_id`) diffère entre le compte et le jeton. La passerelle désigne donc le coffre par son nom.
-- Un premier `pat access grant` par nom de coffre a été refusé (`NotAllowed`), puis accepté avec un nouveau jeton et l'identifiant du coffre. Cause inconnue.
+Takeaways:
 
-- D'après le code de la CLI, si la lecture des dossiers échoue, `folders` est simplement absent du JSON, sans erreur. Un élément dont le `folder_id` est introuvable doit donc donner `invalid_response`, jamais un chemin à la racine.
+- The vault identifier (`share_id`) differs between the account and the token. The bridge therefore refers to the vault by name.
+- A first `pat access grant` by vault name was refused (`NotAllowed`), then accepted with a new token and the vault identifier. Cause unknown.
+- According to the CLI's code, if reading the folders fails, `folders` is simply missing from the JSON, without an error. An item whose `folder_id` cannot be found must therefore yield `invalid_response`, never a path at the root.
 
-Fixture anonymisée : `test/fixtures/item-list.json`.
+Anonymized fixture: `test/fixtures/item-list.json`.
 
-**1. Domaine et cas d'usage** (fait), avec `InMemorySecretSource`. *Fini quand* les règles de la section 2 ont chacune leur test.
+**1. Domain and use cases** (done), with `InMemorySecretSource`. *Done when* every rule in section 2 that belongs to the domain has its test.
 
-**2. API Vault** (fait), validée par le client de Dokploy. *Fini quand* le contrat Dokploy passe sans Proton.
+**2. Vault API** (done), validated by Dokploy's client. *Done when* the Dokploy contract passes without Proton.
 
-**3. Adaptateur `pass-cli`**, avec `FakePassCli`, cache et reconnexion. *Fini quand* le contrat `SecretSource` passe sur les deux adaptateurs, puis sur le vrai coffre.
+**3. `pass-cli` adapter**, with `FakePassCli`, caching and logging in again. *Done when* the `SecretSource` contract passes against both adapters, then against the real vault.
 
-**4. Conteneur** : Dockerfile, `compose.yaml`, réseau dédié. Si l'image est publiée, elle embarquera `pass-cli`, sous GPL v3 : joindre sa licence et le lien vers les sources de la version exacte. *Fini quand* le bouton de test est vert dans Dokploy, et qu'un conteneur de `dokploy-network` ne joint pas la passerelle.
+**4. Container**: Dockerfile, `compose.yaml`, dedicated network. If the image is published, it will bundle `pass-cli`, which is under GPL v3: include its license and a link to the sources of the exact version. *Done when* the test button is green in Dokploy, and a container on `dokploy-network` cannot reach the bridge.
 
-**5. Bascule** d'une application peu critique, puis des autres une par une. *Fini quand* un déploiement réel a lu ses secrets dans Proton Pass, et qu'un déploiement avec un jeton révoqué échoue clairement.
+**5. Migration** of a low-stakes application, then of the others one by one. *Done when* a real deployment has read its secrets from Proton Pass, and a deployment with a revoked token fails clearly.
 
-## 8. Hors périmètre de la V1
+## 8. Out of scope for V1
 
-Écriture vers Proton, plusieurs coffres par passerelle, historique des versions de secrets, codes TOTP, interface web, fournisseur externe proposé à Dokploy.
+Writing to Proton, several vaults per bridge, secret version history, TOTP codes, a web UI, contributing an external provider to Dokploy.
 
-## 9. Décisions
+## 9. Decisions
 
-1. **La passerelle ne connaît pas la notion d'environnement.** Une instance expose un coffre, et un dossier n'est qu'un morceau de chemin. Séparer prod et staging relève de la configuration : une seconde instance avec un autre `PROTON_VAULT_NAME`, un autre jeton et un autre `BRIDGE_TOKEN`, puis l'affectation des fournisseurs aux environnements dans Dokploy. Aucun code à changer.
-2. **Cache de 30 s**, retenu pour l'instant et réglable par `CACHE_TTL_SECONDS`. Un secret modifié dans Proton peut être servi dans son ancienne version pendant ce délai.
-3. **Licence Apache 2.0**, dépôt public. `pass-cli` (GPL v3) reste un programme séparé, lancé et non lié.
+1. **The bridge has no notion of environment.** One instance exposes one vault, and a folder is just part of a path. Separating prod from staging is a matter of configuration: a second instance with another `PROTON_VAULT_NAME`, another Proton token and another `BRIDGE_TOKEN`, then assigning the providers to environments in Dokploy. No code to change.
+2. **30 s cache**, kept for now and configurable with `CACHE_TTL_SECONDS`. A secret changed in Proton may be served in its previous version during that time.
+3. **Apache 2.0 license**, public repository. `pass-cli` (GPL v3) remains a separate program, executed rather than linked.
 
-## 10. Projets voisins
+## 10. Related projects
 
-Aucun projet trouvé au 31 décembre 2026 n'expose Proton Pass derrière l'API de Vault. Les plus proches, tous autour de `pass-cli` :
+As of December 31, 2026, no project was found that exposes Proton Pass behind the Vault API. The closest ones, all built around `pass-cli`:
 
-| Projet | Différence |
+| Project | Difference |
 |---|---|
-| [proton-relay](https://github.com/stianmjo/proton-relay) | pour External Secrets Operator, sur Kubernetes |
-| [eso-proton-pass](https://github.com/sapn95/eso-proton-pass) | API propre au projet, pour External Secrets Operator |
-| [docker-pass-cli](https://github.com/traktuner/docker-pass-cli) | API propre au projet, sur socket Unix |
+| [proton-relay](https://github.com/stianmjo/proton-relay) | for External Secrets Operator, on Kubernetes |
+| [eso-proton-pass](https://github.com/sapn95/eso-proton-pass) | its own API, for External Secrets Operator |
+| [docker-pass-cli](https://github.com/traktuner/docker-pass-cli) | its own API, over a Unix socket |

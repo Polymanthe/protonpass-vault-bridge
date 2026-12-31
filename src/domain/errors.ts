@@ -1,6 +1,6 @@
 export type SourceErrorKind = "unauthorized" | "unavailable" | "timeout" | "invalid_response";
 
-/** Échec d'une source de secrets. Le message finit dans les logs : il ne contient jamais de valeur. */
+/** A secret source failure. The message ends up in the logs, so it never contains a value. */
 export class SourceError extends Error {
   override readonly name = "SourceError";
 

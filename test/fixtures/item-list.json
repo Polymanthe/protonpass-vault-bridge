@@ -15,13 +15,13 @@
           {
             "name": "DB_PASSWORD",
             "content": {
-              "Hidden": "faux-mdp"
+              "Hidden": "fake-password"
             }
           },
           {
             "name": "API_URL",
             "content": {
-              "Text": "https://exemple.test"
+              "Text": "https://example.test"
             }
           }
         ],
@@ -50,7 +50,7 @@
           {
             "name": "DB_PASSWORD",
             "content": {
-              "Hidden": "faux-mdp-2"
+              "Hidden": "fake-password-2"
             }
           }
         ],

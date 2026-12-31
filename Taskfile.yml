@@ -7,40 +7,40 @@ tasks:
       - task --list
 
   install:
-    desc: Installe les dépendances
+    desc: Install dependencies
     cmds:
       - bun install
 
   test:
-    desc: Lance tous les tests, sans compte Proton
+    desc: Run all tests, no Proton account needed
     cmds:
       - bun test
 
   typecheck:
-    desc: Vérifie les types
+    desc: Check types
     cmds:
       - bunx tsc --noEmit
 
   lint:
-    desc: Vérifie le code avec Biome
+    desc: Check the code with Biome
     cmds:
       - bunx biome check .
 
   format:
-    desc: Formate le code et corrige ce que Biome sait corriger
+    desc: Format the code and apply Biome's safe fixes
     cmds:
       - bunx biome check --write .
 
   check:
-    desc: Tout ce qui doit passer avant un commit (lint, types, tests)
+    desc: Everything that must pass before a commit (lint, types, tests)
     cmds:
       - task: lint
       - task: typecheck
       - task: test
 
-  # task dokploy:diff REF=v0.33.0 pour viser une version précise
+  # task dokploy:diff REF=v0.33.0 to target a specific version
   dokploy:diff:
-    desc: Compare le client Vault copié à celui de Dokploy (échoue s'il a changé)
+    desc: Compare the vendored Vault client with Dokploy's (fails if it changed)
     vars:
       REF: '{{.REF | default "HEAD"}}'
     cmds:

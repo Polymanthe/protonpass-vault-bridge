@@ -1,6 +1,6 @@
 import type { LoadCatalog } from "./load-catalog.ts";
 
-/** Rejette si le coffre est illisible : un token valide ne suffit pas à dire que tout va bien. */
+/** Rejects if the vault cannot be read: a valid token alone does not mean all is well. */
 export const checkAccess = async (loadCatalog: LoadCatalog): Promise<void> => {
   await loadCatalog();
 };

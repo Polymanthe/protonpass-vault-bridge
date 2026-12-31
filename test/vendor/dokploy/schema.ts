@@ -1,6 +1,6 @@
 /**
- * Extrait de packages/server/src/db/schema/vault-provider.ts (Dokploy v0.32.2), réduit au
- * fournisseur HashiCorp. tsconfig.json fait pointer "@dokploy/server/db/schema" ici.
+ * Excerpt of packages/server/src/db/schema/vault-provider.ts (Dokploy v0.32.2), reduced to the
+ * HashiCorp provider. tsconfig.json maps "@dokploy/server/db/schema" to this file.
  */
 import { z } from "zod";
 

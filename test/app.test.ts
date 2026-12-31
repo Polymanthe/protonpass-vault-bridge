@@ -5,7 +5,7 @@ import { InMemorySecretSource } from "./fakes/in-memory-secret-source.ts";
 import { RecordingLogger } from "./fakes/recording-logger.ts";
 import { bridgeTestVault, secret } from "./fakes/secrets.ts";
 
-const TOKEN = "token-de-test-0123456789-0123456789";
+const TOKEN = "test-token-0123456789-0123456789";
 
 const setup = (source = new InMemorySecretSource(bridgeTestVault)) => {
   const logger = new RecordingLogger();
@@ -15,16 +15,16 @@ const setup = (source = new InMemorySecretSource(bridgeTestVault)) => {
   return { app, logger, source, get };
 };
 
-describe("accès", () => {
-  test.each([null, "", "mauvais", `${TOKEN}x`])(
-    "refuse le token %j sans lire le coffre",
+describe("access", () => {
+  test.each([null, "", "wrong", `${TOKEN}x`])(
+    "rejects token %j without reading the vault",
     async (token) => {
       const { get, source } = setup();
       for (const path of [
         "/v1/auth/token/lookup-self",
         "/v1/secret/data/blog",
         "/v1/secret/metadata?list=true",
-        "/v1/inconnu",
+        "/v1/unknown",
       ]) {
         expect((await get(path, token)).status).toBe(403);
       }
@@ -32,11 +32,11 @@ describe("accès", () => {
     },
   );
 
-  test.each(["POST", "PUT", "PATCH", "DELETE"])("refuse %s", async (method) => {
+  test.each(["POST", "PUT", "PATCH", "DELETE"])("rejects %s", async (method) => {
     expect((await setup().get("/v1/secret/data/blog", TOKEN, method)).status).toBe(405);
   });
 
-  test("refuse de démarrer avec un token court ou un mount invalide", () => {
+  test("refuses to start with a short token or an invalid mount", () => {
     const deps = { source: new InMemorySecretSource(), logger: new RecordingLogger() };
     expect(() => createApp({ ...deps, token: "" })).toThrow();
     expect(() => createApp({ ...deps, token: TOKEN, mount: "a/b" })).toThrow();
@@ -44,20 +44,20 @@ describe("accès", () => {
 });
 
 describe("routes", () => {
-  test("/healthz répond sans token et sans lire le coffre", async () => {
+  test("/healthz answers without a token or reading the vault", async () => {
     const { get, source } = setup(new InMemorySecretSource([], "unavailable"));
     expect((await get("/healthz", null)).status).toBe(200);
     expect(source.loads).toBe(0);
   });
 
-  test("lit un secret au format KV v2, sans mise en cache", async () => {
+  test("reads a secret in KV v2 format, marked as not cacheable", async () => {
     const res = await setup().get("/v1/secret/data/apps/n8n");
     expect(res.status).toBe(200);
     expect(res.headers.get("Cache-Control")).toBe("no-store");
-    expect(await res.json()).toEqual({ data: { data: { DB_PASSWORD: "faux-mdp-2" } } });
+    expect(await res.json()).toEqual({ data: { data: { DB_PASSWORD: "fake-password-2" } } });
   });
 
-  test("liste la racine et un dossier, avec ou sans / final", async () => {
+  test("lists the root and a folder, with or without a trailing slash", async () => {
     const { get } = setup();
     for (const path of ["/v1/secret/metadata?list=true", "/v1/secret/metadata/?list=true"]) {
       expect(await (await get(path)).json()).toEqual({ data: { keys: ["apps/", "blog"] } });
@@ -71,24 +71,24 @@ describe("routes", () => {
   });
 
   test.each([
-    ["/v1/secret/data/inconnu", 404],
+    ["/v1/secret/data/unknown", 404],
     ["/v1/secret/data/apps", 404],
     ["/v1/secret/data/apps%2Fn8n", 404],
-    ["/v1/secret/metadata/inconnu?list=true", 404],
-    ["/v1/autre/data/blog", 404],
+    ["/v1/secret/metadata/unknown?list=true", 404],
+    ["/v1/other/data/blog", 404],
     ["/v1/secret/data/%E0%A4%A", 400],
     ["/v1/secret/metadata/apps", 400],
   ])("%s → %i", async (path, status) => {
     expect((await setup().get(path)).status).toBe(status);
   });
 
-  test("un doublon donne 409", async () => {
+  test("a duplicate returns 409", async () => {
     const { get } = setup(new InMemorySecretSource([secret(["a"]), secret(["a"])]));
     expect((await get("/v1/secret/data/a")).status).toBe(409);
   });
 });
 
-describe("pannes de la source", () => {
+describe("source failures", () => {
   const cases: [SourceErrorKind, number][] = [
     ["invalid_response", 502],
     ["unauthorized", 503],
@@ -96,7 +96,7 @@ describe("pannes de la source", () => {
     ["timeout", 504],
   ];
 
-  test.each(cases)("%s → %i sur toutes les routes", async (kind, status) => {
+  test.each(cases)("%s → %i on every route", async (kind, status) => {
     const { get } = setup(new InMemorySecretSource([], kind));
     for (const path of [
       "/v1/auth/token/lookup-self",
@@ -109,31 +109,31 @@ describe("pannes de la source", () => {
 });
 
 describe("logs", () => {
-  test("ne contiennent ni valeur ni token, même en cas d'erreur imprévue", async () => {
+  test("contain no value or token, even on an unexpected error", async () => {
     const { get, logger, source } = setup(
       new InMemorySecretSource([
         ...bridgeTestVault,
-        secret(["dup"], { A: "faux-mdp" }),
-        secret(["dup"], { A: "faux-mdp-2" }),
-        secret(["a/b"], { A: "faux-mdp" }),
-        secret(["champ"], { "a:b": "faux-mdp" }),
+        secret(["dup"], { A: "fake-password" }),
+        secret(["dup"], { A: "fake-password-2" }),
+        secret(["a/b"], { A: "fake-password" }),
+        secret(["field"], { "a:b": "fake-password" }),
       ]),
     );
     await get("/v1/secret/data/blog");
     await get("/v1/secret/data/dup");
-    await get("/v1/secret/data/blog", "mauvais-token");
+    await get("/v1/secret/data/blog", "wrong-token");
     source.load = async () => {
-      throw new Error("sortie brute : faux-mdp");
+      throw new Error("raw output: fake-password");
     };
     const res = await get("/v1/secret/data/blog");
     expect(res.status).toBe(500);
-    expect(await res.text()).not.toContain("faux-mdp");
+    expect(await res.text()).not.toContain("fake-password");
 
     const logs = JSON.stringify(logger.entries);
     expect(logger.events("info")).toHaveLength(4);
     expect(logger.events("warn")).toHaveLength(3);
     expect(logger.events("error")).toEqual(["unexpected_error"]);
-    for (const forbidden of ["faux-mdp", TOKEN, "mauvais-token"]) {
+    for (const forbidden of ["fake-password", TOKEN, "wrong-token"]) {
       expect(logs).not.toContain(forbidden);
     }
   });

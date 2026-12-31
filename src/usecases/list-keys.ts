@@ -1,6 +1,6 @@
 import type { LoadCatalog } from "./load-catalog.ts";
 
-/** Liste vide si le dossier n'existe pas : Vault ne fait pas la différence. */
+/** Empty when the folder does not exist: Vault makes no distinction. */
 export const listKeys = async (
   loadCatalog: LoadCatalog,
   folder: readonly string[],

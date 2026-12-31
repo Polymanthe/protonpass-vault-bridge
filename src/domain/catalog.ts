@@ -1,6 +1,6 @@
 import type { Secret } from "./secret.ts";
 
-/** Élément ou champ écarté. Ne porte que des noms, jamais de valeur. */
+/** A skipped item or field. Carries names only, never a value. */
 export type CatalogIssue =
   | { kind: "unaddressable_path"; path: string }
   | { kind: "unaddressable_field"; path: string; field: string }
@@ -14,19 +14,19 @@ export type ReadResult =
 
 type Entry = { path: readonly string[]; result: ReadResult };
 
-/** "." et ".." disparaîtraient de l'URL ; "}" ferme la référence `${{vault.…}}` de Dokploy. */
+/** "." and ".." would vanish from the URL; "}" closes Dokploy's `${{vault.…}}` reference. */
 const isAddressableSegment = (segment: string) =>
   segment !== "" && segment !== "." && segment !== ".." && !/[/}]/.test(segment);
 
-/** ":" sépare le chemin du champ dans une référence Dokploy. */
+/** ":" separates the path from the field in a Dokploy reference. */
 const isAddressableField = (name: string) => name !== "" && !/[:}]/.test(name);
 
-/** Clé sans ambiguïté : ["a/b"] et ["a", "b"] restent distincts. */
+/** Unambiguous key: ["a/b"] and ["a", "b"] stay distinct. */
 const keyOf = (path: readonly string[]) => JSON.stringify(path);
 
 const compare = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
-/** Index du coffre, avec les règles d'adressage et de doublons. */
+/** Index of the vault, enforcing the addressing and duplicate rules. */
 export class Catalog {
   readonly issues: readonly CatalogIssue[];
   readonly #entries = new Map<string, Entry>();
@@ -75,7 +75,7 @@ export class Catalog {
     return this.#entries.get(keyOf(path))?.result ?? { status: "not_found" };
   }
 
-  /** Clés directement sous un dossier, à la manière de Vault : un dossier finit par "/". */
+  /** Keys directly under a folder, as Vault lists them: a folder ends with "/". */
   list(folder: readonly string[]): string[] {
     const keys = new Set<string>();
     for (const { path } of this.#entries.values()) {

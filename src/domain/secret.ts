@@ -4,8 +4,8 @@ export interface SecretField {
 }
 
 export interface Secret {
-  /** Dossiers puis titre de l'élément : ["apps", "n8n"]. */
+  /** Folders, then the item title: ["apps", "n8n"]. */
   path: readonly string[];
-  /** Une liste, et non un objet, pour pouvoir détecter les champs en double. */
+  /** A list rather than an object, so that duplicate fields can be detected. */
   fields: readonly SecretField[];
 }

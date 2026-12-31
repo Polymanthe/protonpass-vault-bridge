@@ -1,6 +1,6 @@
 /**
- * API compatible HashiCorp Vault KV v2, en lecture seule. Aucune API propre à un environnement
- * (Bun.*, process.env) : configuration et adaptateurs sont injectés par le point de composition.
+ * Read-only API compatible with HashiCorp Vault KV v2. No runtime-specific API (Bun.*,
+ * process.env): configuration and adapters are injected by the composition root.
  */
 import { Hono } from "hono";
 import { timingSafeEqual } from "hono/utils/buffer";
@@ -15,11 +15,11 @@ import { readSecret } from "./usecases/read-secret.ts";
 export interface AppDeps {
   source: SecretSource;
   logger: Logger;
-  /** Token attendu dans X-Vault-Token. */
+  /** Token expected in X-Vault-Token. */
   token: string;
-  /** « KV Mount » côté client. */
+  /** The client's "KV Mount". */
   mount?: string;
-  /** Sous les 15 s au bout desquelles Dokploy abandonne. */
+  /** Below the 15 s after which Dokploy gives up. */
   timeoutMs?: number;
 }
 
@@ -32,10 +32,10 @@ const SOURCE_ERROR_STATUS = {
   timeout: 504,
 } as const satisfies Record<SourceErrorKind, number>;
 
-/** Format d'erreur de Vault. */
+/** Vault's error format. */
 const errors = (...messages: string[]) => ({ errors: messages });
 
-/** Segments décodés après le préfixe, ou undefined si l'encodage est invalide. */
+/** Decoded segments after the prefix, or undefined if the encoding is invalid. */
 const segmentsAfter = (url: string, prefix: string): string[] | undefined => {
   const rest = new URL(url).pathname.slice(prefix.length).replace(/^\/|\/$/g, "");
   if (rest === "") return [];
@@ -54,10 +54,10 @@ export const createApp = ({
   timeoutMs = 12_000,
 }: AppDeps) => {
   if (token.length < MIN_TOKEN_LENGTH) {
-    throw new Error(`Le token doit faire au moins ${MIN_TOKEN_LENGTH} caractères`);
+    throw new Error(`The token must be at least ${MIN_TOKEN_LENGTH} characters long`);
   }
   if (!/^[\w-]+$/.test(mount)) {
-    throw new Error("Le mount ne peut contenir que des lettres, des chiffres, _ et -");
+    throw new Error("The mount may only contain letters, digits, _ and -");
   }
 
   const loadCatalog = createLoadCatalog({ source, logger, timeoutMs });
@@ -108,7 +108,7 @@ export const createApp = ({
     }
   });
 
-  // "/metadata/*" couvre aussi "/metadata" dans Hono.
+  // In Hono, "/metadata/*" also matches "/metadata".
   app.get(`${metadataPrefix}/*`, async (c) => {
     if (c.req.query("list") !== "true") return c.json(errors("only list=true is supported"), 400);
     const folder = segmentsAfter(c.req.url, metadataPrefix);
@@ -125,7 +125,7 @@ export const createApp = ({
       logger.error("source_error", { kind: error.kind, message: error.message });
       return c.json(errors(`secret source: ${error.kind}`), SOURCE_ERROR_STATUS[error.kind]);
     }
-    // Le message d'une erreur imprévue pourrait contenir une valeur : on ne logue que son nom.
+    // An unexpected error's message could contain a value: log its name only.
     logger.error("unexpected_error", { name: error.name });
     return c.json(errors("internal error"), 500);
   });

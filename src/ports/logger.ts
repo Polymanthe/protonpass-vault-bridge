@@ -1,4 +1,4 @@
-/** Chemins, codes et durées seulement : jamais une valeur de secret ni un token. */
+/** Paths, status codes and durations only: never a secret value or a token. */
 export interface Logger {
   info(event: string, details?: Record<string, unknown>): void;
   warn(event: string, details?: Record<string, unknown>): void;

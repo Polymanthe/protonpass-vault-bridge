@@ -12,13 +12,13 @@ export interface LoadCatalogDeps {
 
 export type LoadCatalog = () => Promise<Catalog>;
 
-/** Garantit le délai même si la source ignore le signal d'annulation. */
+/** Enforces the deadline even if the source ignores the abort signal. */
 const loadWithin = async (source: SecretSource, timeoutMs: number) => {
   const controller = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
   const deadline = new Promise<never>((_, reject) => {
     timer = setTimeout(() => {
-      reject(new SourceError("timeout", `Pas de réponse de la source en ${timeoutMs} ms`));
+      reject(new SourceError("timeout", `No response from the source within ${timeoutMs} ms`));
       controller.abort();
     }, timeoutMs);
   });
@@ -29,7 +29,7 @@ const loadWithin = async (source: SecretSource, timeoutMs: number) => {
   }
 };
 
-/** Charge le coffre et signale les éléments écartés, une fois tant que la liste ne change pas. */
+/** Loads the vault and reports skipped items, once for as long as the list stays the same. */
 export const createLoadCatalog = ({ source, logger, timeoutMs }: LoadCatalogDeps): LoadCatalog => {
   let last: { secrets: readonly Secret[]; catalog: Catalog } | undefined;
   let reported = "[]";

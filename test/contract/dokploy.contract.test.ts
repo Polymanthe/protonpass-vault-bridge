@@ -1,4 +1,4 @@
-/** Le vrai client HashiCorp de Dokploy appelle notre serveur, en HTTP. */
+/** Dokploy's real HashiCorp client calls our server over HTTP. */
 import { afterAll, describe, expect, test } from "bun:test";
 import { createApp } from "../../src/app.ts";
 import type { SourceErrorKind } from "../../src/domain/errors.ts";
@@ -8,7 +8,7 @@ import { bridgeTestVault, secret } from "../fakes/secrets.ts";
 import { hashicorpClient } from "../vendor/dokploy/hashicorp.ts";
 import { hashicorpVaultConfigSchema } from "../vendor/dokploy/schema.ts";
 
-const TOKEN = "token-de-test-0123456789-0123456789";
+const TOKEN = "test-token-0123456789-0123456789";
 const servers: { stop(closeActive?: boolean): unknown }[] = [];
 afterAll(() => {
   for (const server of servers) server.stop(true);
@@ -27,50 +27,50 @@ const serve = (source: InMemorySecretSource, mount?: string) => {
 };
 
 const listSecretNames = async (config: ReturnType<typeof serve>) => {
-  if (!hashicorpClient.listSecretNames) throw new Error("listSecretNames absent du client");
+  if (!hashicorpClient.listSecretNames) throw new Error("listSecretNames missing from the client");
   return hashicorpClient.listSecretNames(config);
 };
 
-describe("contrat Dokploy", () => {
-  test("le bouton de test réussit", async () => {
+describe("Dokploy contract", () => {
+  test("the test button succeeds", async () => {
     const config = serve(new InMemorySecretSource(bridgeTestVault));
     expect(await hashicorpClient.testConnection(config)).toBeUndefined();
   });
 
-  test("le bouton de test échoue si le token est faux", async () => {
-    const config = { ...serve(new InMemorySecretSource(bridgeTestVault)), token: "faux" };
+  test("the test button fails when the token is wrong", async () => {
+    const config = { ...serve(new InMemorySecretSource(bridgeTestVault)), token: "wrong" };
     await expect(hashicorpClient.testConnection(config)).rejects.toThrow("status 403");
   });
 
-  test("le bouton de test échoue si Proton est inaccessible", async () => {
+  test("the test button fails when Proton is unreachable", async () => {
     const config = serve(new InMemorySecretSource([], "unavailable"));
     await expect(hashicorpClient.testConnection(config)).rejects.toThrow("status 503");
   });
 
-  test("résout les références d'un déploiement", async () => {
+  test("resolves a deployment's references", async () => {
     const config = serve(new InMemorySecretSource(bridgeTestVault));
     const refs = ["blog:DB_PASSWORD", "blog:API_URL", "apps/n8n:DB_PASSWORD"];
     expect(await hashicorpClient.getSecrets(config, refs)).toEqual({
-      "blog:DB_PASSWORD": "faux-mdp",
-      "blog:API_URL": "https://exemple.test",
-      "apps/n8n:DB_PASSWORD": "faux-mdp-2",
+      "blog:DB_PASSWORD": "fake-password",
+      "blog:API_URL": "https://example.test",
+      "apps/n8n:DB_PASSWORD": "fake-password-2",
     });
   });
 
-  test("accepte espaces, accents et caractères réservés dans les noms", async () => {
-    const path = ["Mes applis", "Été 100 % #1 ? a:b+c"];
-    const config = serve(new InMemorySecretSource([secret(path, { "Clé API": 'é\n"$' })]));
-    const ref = `${path.join("/")}:Clé API`;
+  test("accepts spaces, accents and reserved characters in names", async () => {
+    const path = ["My apps", "Été 100 % #1 ? a:b+c"];
+    const config = serve(new InMemorySecretSource([secret(path, { "Clé d'API": 'é\n"$' })]));
+    const ref = `${path.join("/")}:Clé d'API`;
     expect(await listSecretNames(config)).toEqual([ref]);
     expect(await hashicorpClient.getSecrets(config, [ref])).toEqual({ [ref]: 'é\n"$' });
   });
 
-  test("fonctionne avec un autre KV Mount", async () => {
+  test("works with another KV Mount", async () => {
     const config = serve(new InMemorySecretSource(bridgeTestVault), "proton");
     expect(await listSecretNames(config)).toHaveLength(3);
   });
 
-  test("l'autocomplétion liste tous les champs", async () => {
+  test("autocomplete lists every field", async () => {
     const config = serve(new InMemorySecretSource(bridgeTestVault));
     expect(await listSecretNames(config)).toEqual([
       "apps/n8n:DB_PASSWORD",
@@ -79,11 +79,11 @@ describe("contrat Dokploy", () => {
     ]);
   });
 
-  test("l'autocomplétion d'un coffre vide est vide", async () => {
+  test("autocomplete is empty for an empty vault", async () => {
     expect(await listSecretNames(serve(new InMemorySecretSource()))).toEqual([]);
   });
 
-  test("tout nom proposé par l'autocomplétion est lisible", async () => {
+  test("every name offered by autocomplete can be read", async () => {
     const config = serve(
       new InMemorySecretSource([
         ...bridgeTestVault,
@@ -97,10 +97,10 @@ describe("contrat Dokploy", () => {
     );
   });
 
-  test("signale un champ absent", async () => {
+  test("reports a missing field", async () => {
     const config = serve(new InMemorySecretSource(bridgeTestVault));
-    await expect(hashicorpClient.getSecrets(config, ["blog:ABSENT"])).rejects.toThrow(
-      'field "ABSENT" not found',
+    await expect(hashicorpClient.getSecrets(config, ["blog:MISSING"])).rejects.toThrow(
+      'field "MISSING" not found',
     );
   });
 
@@ -109,7 +109,7 @@ describe("contrat Dokploy", () => {
     ["unauthorized", 503],
     ["timeout", 504],
   ];
-  test.each(failures)("un déploiement échoue si la source est en « %s »", async (kind, status) => {
+  test.each(failures)("a deployment fails when the source reports %s", async (kind, status) => {
     const config = serve(new InMemorySecretSource([], kind));
     await expect(hashicorpClient.getSecrets(config, ["blog:DB_PASSWORD"])).rejects.toThrow(
       `status ${status}`,

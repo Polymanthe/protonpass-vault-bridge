@@ -13,29 +13,29 @@ const setup = (source = new InMemorySecretSource(bridgeTestVault)) => {
   return { source, logger, load: createLoadCatalog({ source, logger, timeoutMs: 1_000 }) };
 };
 
-describe("cas d'usage", () => {
-  test("lit, liste et vérifie l'accès", async () => {
+describe("use cases", () => {
+  test("reads, lists and checks access", async () => {
     const { load } = setup();
     expect((await readSecret(load, ["apps", "n8n"])).status).toBe("found");
     expect(await listKeys(load, [])).toEqual(["apps/", "blog"]);
     expect(await checkAccess(load)).toBeUndefined();
   });
 
-  test("propage l'échec de la source", async () => {
+  test("propagates a source failure", async () => {
     const { load } = setup(new InMemorySecretSource([], "unauthorized"));
     await expect(checkAccess(load)).rejects.toMatchObject({ kind: "unauthorized" });
   });
 
-  test("voit les changements du coffre", async () => {
+  test("sees changes in the vault", async () => {
     const { load, source } = setup();
     await load();
-    source.secrets = [secret(["nouveau"])];
-    expect(await listKeys(load, [])).toEqual(["nouveau"]);
+    source.secrets = [secret(["new"])];
+    expect(await listKeys(load, [])).toEqual(["new"]);
   });
 });
 
-describe("signalements", () => {
-  test("signale un élément écarté une seule fois, puis à nouveau si la liste change", async () => {
+describe("reporting", () => {
+  test("reports a skipped item once, then again if the list changes", async () => {
     const { load, source, logger } = setup(new InMemorySecretSource([secret(["a/b"])]));
     await load();
     source.secrets = [secret(["a/b"])];
@@ -47,8 +47,8 @@ describe("signalements", () => {
   });
 });
 
-describe("délai", () => {
-  test("abandonne et annule une source qui ne répond pas", async () => {
+describe("deadline", () => {
+  test("gives up on and aborts a source that does not respond", async () => {
     let signal: AbortSignal | undefined;
     const load = createLoadCatalog({
       source: {

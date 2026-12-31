@@ -1,6 +1,6 @@
 import type { Secret } from "../domain/secret.ts";
 
 export interface SecretSource {
-  /** Tout le coffre, déjà déchiffré. Rejette avec une SourceError. */
+  /** The whole vault, already decrypted. Rejects with a SourceError. */
   load(signal: AbortSignal): Promise<readonly Secret[]>;
 }
