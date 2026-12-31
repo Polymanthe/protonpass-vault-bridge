@@ -1,0 +1,11 @@
+node_modules
+coverage
+*.tsbuildinfo
+
+.env
+.env.*
+!.env.example
+
+.DS_Store
+.idea
+settings.local.json

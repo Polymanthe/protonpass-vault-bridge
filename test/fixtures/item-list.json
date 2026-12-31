@@ -1,0 +1,76 @@
+{
+  "items": [
+    {
+      "id": "item-1",
+      "share_id": "share-1",
+      "vault_id": "vault-1",
+      "content": {
+        "title": "blog",
+        "note": "",
+        "item_uuid": "00000000-0000-4000-8000-000000000001",
+        "content": {
+          "Note": null
+        },
+        "extra_fields": [
+          {
+            "name": "DB_PASSWORD",
+            "content": {
+              "Hidden": "faux-mdp"
+            }
+          },
+          {
+            "name": "API_URL",
+            "content": {
+              "Text": "https://exemple.test"
+            }
+          }
+        ],
+        "platform_specific": null,
+        "custom_icon": null
+      },
+      "state": "Active",
+      "flags": [],
+      "create_time": "2026-12-31T12:44:09",
+      "modify_time": "2026-12-31T12:44:09",
+      "last_use_time": null,
+      "pinned": false
+    },
+    {
+      "id": "item-2",
+      "share_id": "share-1",
+      "vault_id": "vault-1",
+      "content": {
+        "title": "n8n",
+        "note": "",
+        "item_uuid": "00000000-0000-4000-8000-000000000002",
+        "content": {
+          "Note": null
+        },
+        "extra_fields": [
+          {
+            "name": "DB_PASSWORD",
+            "content": {
+              "Hidden": "faux-mdp-2"
+            }
+          }
+        ],
+        "platform_specific": null,
+        "custom_icon": null
+      },
+      "state": "Active",
+      "flags": [],
+      "create_time": "2026-12-31T12:46:20",
+      "modify_time": "2026-12-31T12:46:20",
+      "last_use_time": null,
+      "folder_id": "folder-1",
+      "pinned": false
+    }
+  ],
+  "folders": [
+    {
+      "folder_id": "folder-1",
+      "folder_name": "apps",
+      "parent_id": null
+    }
+  ]
+}

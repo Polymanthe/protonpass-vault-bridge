@@ -1,0 +1,48 @@
+version: "3"
+
+tasks:
+  default:
+    silent: true
+    cmds:
+      - task --list
+
+  install:
+    desc: Installe les dépendances
+    cmds:
+      - bun install
+
+  test:
+    desc: Lance tous les tests, sans compte Proton
+    cmds:
+      - bun test
+
+  typecheck:
+    desc: Vérifie les types
+    cmds:
+      - bunx tsc --noEmit
+
+  lint:
+    desc: Vérifie le code avec Biome
+    cmds:
+      - bunx biome check .
+
+  format:
+    desc: Formate le code et corrige ce que Biome sait corriger
+    cmds:
+      - bunx biome check --write .
+
+  check:
+    desc: Tout ce qui doit passer avant un commit (lint, types, tests)
+    cmds:
+      - task: lint
+      - task: typecheck
+      - task: test
+
+  # task dokploy:diff REF=v0.33.0 pour viser une version précise
+  dokploy:diff:
+    desc: Compare le client Vault copié à celui de Dokploy (échoue s'il a changé)
+    vars:
+      REF: '{{.REF | default "HEAD"}}'
+    cmds:
+      - for: [hashicorp.ts, types.ts]
+        cmd: curl -fsSL "https://raw.githubusercontent.com/Dokploy/dokploy/{{.REF}}/packages/server/src/utils/vault/{{.ITEM}}" | diff -u "test/vendor/dokploy/{{.ITEM}}" -
