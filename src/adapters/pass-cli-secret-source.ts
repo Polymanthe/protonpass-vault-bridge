@@ -7,7 +7,8 @@ import { parseItemList } from "./pass-cli-items.ts";
 export interface PassCliSecretSourceOptions {
   runner: CommandRunner;
   vaultName: string;
-  personalAccessToken: string;
+  /** Called at every login. May throw. */
+  readToken: () => string;
   /** Proton ends token sessions after 2 h. */
   sessionMaxAgeMs?: number;
   now?: () => number;
@@ -45,7 +46,7 @@ const permanentListError = (stderr: string): SourceError | undefined => {
 export class PassCliSecretSource implements SecretSource {
   readonly #runner: CommandRunner;
   readonly #vaultName: string;
-  readonly #personalAccessToken: string;
+  readonly #readToken: () => string;
   readonly #sessionMaxAgeMs: number;
   readonly #now: () => number;
   #loggedInAt: number | undefined;
@@ -53,7 +54,7 @@ export class PassCliSecretSource implements SecretSource {
   constructor(options: PassCliSecretSourceOptions) {
     this.#runner = options.runner;
     this.#vaultName = options.vaultName;
-    this.#personalAccessToken = options.personalAccessToken;
+    this.#readToken = options.readToken;
     this.#sessionMaxAgeMs = options.sessionMaxAgeMs ?? 100 * 60_000;
     this.#now = options.now ?? Date.now;
   }
@@ -82,10 +83,16 @@ export class PassCliSecretSource implements SecretSource {
   /** `login` refuses to replace a local session, even a dead one: always log out first. */
   async #login(signal: AbortSignal): Promise<void> {
     this.#loggedInAt = undefined;
+    let token: string;
+    try {
+      token = this.#readToken();
+    } catch {
+      throw new SourceError("unauthorized", "The Proton token could not be read");
+    }
     await this.#run(["logout", "--force"], signal);
     const startedAt = this.#now();
     const result = await this.#run(["login"], signal, {
-      PROTON_PASS_PERSONAL_ACCESS_TOKEN: this.#personalAccessToken,
+      PROTON_PASS_PERSONAL_ACCESS_TOKEN: token,
     });
     if (result.exitCode !== 0) throw loginError(result.stderr);
     this.#loggedInAt = startedAt;

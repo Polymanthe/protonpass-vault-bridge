@@ -9,12 +9,12 @@ const recorded = await Bun.file(`${import.meta.dir}/fixtures/item-list.json`).te
 const signal = new AbortController().signal;
 const LOGIN = ["logout --force", "login"];
 
-const setup = (cli = new FakePassCli(recorded), personalAccessToken = VALID_TOKEN) => {
+const setup = (cli = new FakePassCli(recorded), readToken = () => VALID_TOKEN) => {
   let time = 0;
   const source = new PassCliSecretSource({
     runner: cli,
     vaultName: "Dokploy",
-    personalAccessToken,
+    readToken,
     now: () => time,
   });
   const failure = () =>
@@ -102,6 +102,25 @@ describe("session", () => {
     await source.load(AbortSignal.timeout(5)).catch(() => {});
     cli.hanging = false;
     expect(await source.load(signal)).toHaveLength(2);
+  });
+});
+
+describe("token", () => {
+  test("a token renewed in place is picked up when the old session dies", async () => {
+    let token = VALID_TOKEN;
+    const { cli, source } = setup(undefined, () => token);
+    await source.load(signal);
+    token = "pst_renewed::key";
+    cli.replaceToken(token);
+    expect(await source.load(signal)).toHaveLength(2);
+  });
+
+  test("reports a token that cannot be read, without calling pass-cli", async () => {
+    const { cli, failure } = setup(undefined, () => {
+      throw new Error("ENOENT: /run/secrets/proton-token");
+    });
+    expect((await failure())?.kind).toBe("unauthorized");
+    expect(cli.commands).toEqual([]);
   });
 });
 

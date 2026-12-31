@@ -7,6 +7,7 @@ import { hashicorpClient } from "./vendor/dokploy/hashicorp.ts";
 
 const BRIDGE_TOKEN = "test-token-0123456789-0123456789";
 const PROTON_TOKEN = "pst_abc::key";
+const RENEWED_TOKEN = "pst_def::key";
 const root = join(import.meta.dir, "..");
 const bin = await mkdtemp(join(tmpdir(), "fake-pass-cli-"));
 afterAll(() => rm(bin, { recursive: true }));
@@ -15,12 +16,16 @@ await Bun.write(
   join(bin, "pass-cli"),
   `#!/bin/sh
 case "$1" in
-  login) [ "$PROTON_PASS_PERSONAL_ACCESS_TOKEN" = "${PROTON_TOKEN}" ] ;;
-  item) [ "$3" = "--vault-name=Test" ] && cat "${root}/test/fixtures/item-list.json" ;;
+  login) [ "$PROTON_PASS_PERSONAL_ACCESS_TOKEN" = "$(cat "${bin}/valid-token")" ] || { echo "This personal access token is invalid, expired or has been deleted." >&2; exit 1; } ;;
+  item) [ ! -e "${bin}/session-ended" ] && [ "$3" = "--vault-name=Test" ] && cat "${root}/test/fixtures/item-list.json" ;;
+  logout) rm -f "${bin}/session-ended" ;;
 esac
 `,
 );
 await Bun.$`chmod +x ${join(bin, "pass-cli")}`.quiet();
+
+const write = (name: string, content: string) => Bun.write(join(bin, name), `${content}\n`);
+await write("valid-token", PROTON_TOKEN);
 
 const start = (env: Record<string, string>) =>
   Bun.spawn([process.execPath, join(root, "src/entry.bun.ts")], {
@@ -29,11 +34,14 @@ const start = (env: Record<string, string>) =>
     stderr: "pipe",
   });
 
-test("serves the vault, logs no secret and stops on SIGTERM", async () => {
+test("serves the vault, survives a renewed token, logs no secret and stops on SIGTERM", async () => {
+  await write("bridge-token", BRIDGE_TOKEN);
+  await write("proton-token", PROTON_TOKEN);
   const server = start({
-    BRIDGE_TOKEN,
-    PROTON_PASS_PERSONAL_ACCESS_TOKEN: PROTON_TOKEN,
+    BRIDGE_TOKEN_FILE: join(bin, "bridge-token"),
+    PROTON_PASS_PERSONAL_ACCESS_TOKEN_FILE: join(bin, "proton-token"),
     PROTON_VAULT_NAME: "Test",
+    CACHE_TTL_SECONDS: "0",
     PORT: "0",
   });
   const reader = server.stdout.getReader();
@@ -56,6 +64,11 @@ test("serves the vault, logs no secret and stops on SIGTERM", async () => {
     "apps/n8n:DB_PASSWORD": "fake-password-2",
   });
 
+  await write("valid-token", RENEWED_TOKEN);
+  await write("proton-token", RENEWED_TOKEN);
+  await write("session-ended", "");
+  await hashicorpClient.testConnection(config);
+
   server.kill("SIGTERM");
   for (let chunk = await reader.read(); !chunk.done; chunk = await reader.read()) {
     logs += new TextDecoder().decode(chunk.value);
@@ -63,7 +76,7 @@ test("serves the vault, logs no secret and stops on SIGTERM", async () => {
   expect(await server.exited).toBe(0);
   expect(logs).toContain('"items":2');
   expect(logs).toContain("/v1/secret/data/apps/n8n");
-  expect(logs).not.toMatch(/fake-password|pst_abc|test-token/);
+  expect(logs).not.toMatch(/fake-password|pst_|test-token/);
 }, 15_000);
 
 test("refuses to start with an invalid configuration", async () => {

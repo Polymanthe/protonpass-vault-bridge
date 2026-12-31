@@ -23,7 +23,7 @@ const source = (options: { vaultName?: string; token?: string } = {}) =>
   new PassCliSecretSource({
     runner,
     vaultName: options.vaultName ?? "BridgeContract",
-    personalAccessToken: options.token ?? personalAccessToken,
+    readToken: () => options.token ?? personalAccessToken,
   });
 
 afterAll(async () => {

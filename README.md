@@ -13,7 +13,16 @@ DB_PASSWORD=${{vault.proton.apps/n8n:DB_PASSWORD}}
 
 ## Deploying with Dokploy
 
-The bridge must run on the same Docker Swarm as Dokploy.
+The bridge must run on the same server as Dokploy.
+
+> [!IMPORTANT]
+> **Check Dokploy first.** Installations that predate 0.29.3 may still use a database password and an authentication secret that are public, even after an upgrade. Any application on `dokploy-network` could then read Dokploy's database, including the token it uses for the bridge. This prints variable names only:
+>
+> ```sh
+> docker service inspect dokploy --format '{{range .Spec.TaskTemplate.ContainerSpec.Env}}{{println .}}{{end}}' | cut -d= -f1
+> ```
+>
+> If `POSTGRES_PASSWORD_FILE` or `BETTER_AUTH_SECRET_FILE` is missing, back up and run Dokploy's migration scripts, in this order: [0.26.6](https://dokploy.com/security/0.26.6.sh), then [0.29.3](https://dokploy.com/security/0.29.3.sh).
 
 1. **Proton.** Create a dedicated vault, then a token that can only read it:
 
@@ -30,22 +39,61 @@ The bridge must run on the same Docker Swarm as Dokploy.
    docker service update --network-add dokploy-secrets dokploy
    ```
 
-3. **Bridge.** In Dokploy, create a *Docker Compose* service from this repository, with `compose.yaml` as its compose path. Set `BRIDGE_TOKEN` (`openssl rand -hex 32`) and `PROTON_PASS_PERSONAL_ACCESS_TOKEN` in its environment, and deploy it. Do not add a domain: Dokploy would attach the bridge to `dokploy-network`.
+3. **Tokens.** Still on the server, as root, store both tokens in files that only root and the container's group (1000) can read. As variables, they would end up in Dokploy's database and backups.
 
-4. **Provider.** In *Settings → Secrets*, add a *HashiCorp Vault / OpenBao* provider:
+   ```sh
+   install -d -o root -g 1000 -m 750 /etc/protonpass-vault-bridge
+   openssl rand -hex 32 | install -o root -g 1000 -m 440 /dev/stdin /etc/protonpass-vault-bridge/bridge-token
+   ```
+
+   Then run this line alone, paste the Proton token, which is not displayed, and press Enter:
+
+   ```sh
+   read -rs TOKEN
+   ```
+
+   ```sh
+   printf '%s\n' "$TOKEN" | install -o root -g 1000 -m 440 /dev/stdin /etc/protonpass-vault-bridge/proton-token; unset TOKEN
+   ```
+
+4. **Bridge.** In Dokploy, create a *Docker Compose* service from this repository, with `compose.yaml` as its compose path, and deploy it. Turn automatic deployment off: a push should not update what reads your secrets. Do not add a domain: Dokploy would attach the bridge to `dokploy-network`.
+
+5. **Provider.** In *Settings → Secrets*, add a *HashiCorp Vault / OpenBao* provider:
 
    | Field | Value |
    |---|---|
    | Name | `proton` |
    | Vault URL | `http://protonpass-vault-bridge:8200` |
-   | Token | the value of `BRIDGE_TOKEN` |
+   | Token | the content of `/etc/protonpass-vault-bridge/bridge-token` |
    | KV Mount | `secret` |
 
    *Test Connection* succeeds only if the bridge can read the vault. On failure, the reason is in the bridge's logs.
 
-The Proton token expires after a year at most. Renewing it (`pass-cli pat renew`) keeps its access but invalidates the old value at once: update the variable and redeploy the bridge.
+6. **Isolation.** Check that your applications cannot reach the bridge. This must fail:
 
-To separate environments, deploy one bridge per vault. Each needs its own tokens and its own network alias in `compose.yaml`.
+   ```sh
+   docker run --rm --network dokploy-network protonpass-vault-bridge bun -e 'await fetch("http://protonpass-vault-bridge:8200/healthz", { signal: AbortSignal.timeout(5000) })'
+   ```
+
+The Proton token expires after a year at most. Renewing it (`pass-cli pat renew`) keeps its access but invalidates the old value at once: store the new one as in step 3. The bridge picks it up without a restart, within a minute.
+
+To separate environments, deploy one bridge per vault. Each needs its own tokens, in its own `SECRETS_DIR`, and its own network alias in `compose.yaml`.
+
+## Security
+
+What the bridge does:
+
+- it only reads, and only the vault its Proton token was granted;
+- it runs without root or any Linux capability, on a read-only filesystem, and cannot change its own code or tokens;
+- it never logs a secret or a token;
+- when Proton refuses the token, it waits longer and longer between attempts, up to a minute.
+
+What it does not protect against:
+
+- **Dokploy writes the resolved secrets to the server.** For a Compose service, they go in clear text to a `.env` file at each deployment, which Dokploy's backups include. The bridge gives you one place to manage and revoke secrets, not a server without secrets.
+- **Anyone who can deploy on Dokploy can join `dokploy-secrets`.** The bridge token is then the only barrier.
+- **The bridge token opens the whole vault.** Keep only deployment secrets in it.
+- **Root on the server can read everything.** That includes any Dokploy administrator: use two-factor authentication.
 
 ## Organizing the vault
 
@@ -81,6 +129,7 @@ Other Vault clients may call routes that are missing here: only Dokploy is teste
 |---|---|---|
 | `BRIDGE_TOKEN` | token that clients send, at least 32 characters | required |
 | `PROTON_PASS_PERSONAL_ACCESS_TOKEN` | Proton token with the `viewer` role on the vault | required |
+| `BRIDGE_TOKEN_FILE`, `PROTON_PASS_PERSONAL_ACCESS_TOKEN_FILE` | file to read the token from, instead of the variable | |
 | `PROTON_VAULT_NAME` | vault to expose | `Dokploy` |
 | `KV_MOUNT` | mount path of the KV engine | `secret` |
 | `CACHE_TTL_SECONDS` | how long secrets are kept in memory | `30` |

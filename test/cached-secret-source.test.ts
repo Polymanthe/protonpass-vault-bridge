@@ -42,12 +42,55 @@ describe("cache", () => {
     expect(inner.loads).toBe(1);
   });
 
-  test("does not cache failures, nor serve stale secrets", async () => {
+  test("never serves stale secrets when the source fails", async () => {
     const { inner, source, wait } = setup();
     await source.load(signal);
     wait(30_000);
     inner.failure = "unavailable";
     await expect(source.load(signal)).rejects.toMatchObject({ kind: "unavailable" });
+  });
+});
+
+describe("retry delay", () => {
+  const failing = () => {
+    const context = setup();
+    context.inner.failure = "unauthorized";
+    const fail = () =>
+      expect(context.source.load(signal)).rejects.toMatchObject({ kind: "unauthorized" });
+    return { ...context, fail };
+  };
+
+  test("a client that insists does not reach the source", async () => {
+    const { inner, fail } = failing();
+    for (let i = 0; i < 50; i++) await fail();
+    expect(inner.loads).toBe(1);
+  });
+
+  test("doubles up to a minute", async () => {
+    const { inner, fail, wait } = failing();
+    await fail();
+    for (const [index, seconds] of [5, 10, 20, 40, 60, 60].entries()) {
+      wait(seconds * 1_000 - 1);
+      await fail();
+      expect(inner.loads).toBe(index + 1);
+      wait(1);
+      await fail();
+      expect(inner.loads).toBe(index + 2);
+    }
+  });
+
+  test("starts over after a success", async () => {
+    const { inner, source, fail, wait } = failing();
+    await fail();
+    wait(5_000);
+    await fail();
+    wait(10_000);
+    inner.failure = undefined;
+    expect(await source.load(signal)).toHaveLength(2);
+    wait(30_000);
+    inner.failure = "unauthorized";
+    await fail();
+    wait(5_000);
     inner.failure = undefined;
     expect(await source.load(signal)).toHaveLength(2);
   });
@@ -70,10 +113,11 @@ describe("deadlines", () => {
   });
 
   test("a source that never answers is aborted, and the next load starts afresh", async () => {
-    const { inner, source } = setup({ loadTimeoutMs: 5 });
+    const { inner, source, wait } = setup({ loadTimeoutMs: 5 });
     inner.hanging = true;
     await expect(source.load(signal)).rejects.toMatchObject({ kind: "timeout" });
     inner.hanging = false;
+    wait(5_000);
     expect(await source.load(signal)).toHaveLength(2);
   });
 });

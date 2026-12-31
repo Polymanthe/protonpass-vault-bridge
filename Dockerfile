@@ -1,9 +1,12 @@
-# syntax=docker/dockerfile:1
+# syntax=docker/dockerfile:1@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183
+
+# Images are pinned by digest: a tag can be moved to other content. To refresh one, take the digest
+# that `docker buildx imagetools inspect <image>:<tag>` prints, then run `task test:image`.
 
 # Proton's official CLI, pinned and checked against the checksums Proton publishes in
 # https://proton.me/download/pass-cli/versions.json. Upgrade the version and both checksums
 # together, after `task test:proton`.
-FROM debian:bookworm-slim AS pass-cli
+FROM debian:bookworm-slim@sha256:8fc23199a66929a35c183c2592c022cd5a99f07fd512fc0e1b9cee4b7329fe2c AS pass-cli
 ARG TARGETARCH
 ARG PASS_CLI_VERSION=2.8.2
 ARG PASS_CLI_SHA256_AMD64=c23dd5acb5acbc66a6a19741c2e3f36080e949c2e753e23ecf4ced95b8cbe555
@@ -20,7 +23,7 @@ RUN set -eu; \
     echo "$sha256  /usr/local/bin/pass-cli" | sha256sum -c -; \
     chmod 755 /usr/local/bin/pass-cli
 
-FROM oven/bun:1.3.13 AS base
+FROM oven/bun:1.3.13@sha256:87416c977a612a204eb54ab9f3927023c2a3c971f4f345a01da08ea6262ae30e AS base
 WORKDIR /app
 COPY --from=pass-cli /usr/local/bin/pass-cli /usr/local/bin/pass-cli
 # pass-cli verifies Proton's certificates with the system's.
@@ -28,7 +31,7 @@ COPY --from=pass-cli /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certif
 
 # --chmod, here and below: a checkout may be readable by its owner only. The files stay owned by
 # root, so the containers, which run as "bun", can read them but not change them.
-FROM oven/bun:1.3.13 AS dependencies
+FROM oven/bun:1.3.13@sha256:87416c977a612a204eb54ab9f3927023c2a3c971f4f345a01da08ea6262ae30e AS dependencies
 WORKDIR /app
 COPY --chmod=555 package.json bun.lock ./
 RUN bun install --frozen-lockfile --production

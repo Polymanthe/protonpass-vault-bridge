@@ -4,7 +4,7 @@ Expose a Proton Pass vault through a read-only API compatible with HashiCorp Vau
 
 **Scope.** The Vault API is a de facto standard: OpenBao and OVHcloud Secret Manager, among others, offer it too. The bridge therefore targets any client that reads KV v2 with a token. Dokploy is the first use case, and the only one tested. The rest of the Vault API is not covered.
 
-**Progress.** Steps 0 to 3 are done. Step 4 is written; the image still has to pass `task test:image`, then to be deployed in Dokploy.
+**Progress.** Steps 0 to 3 are done. Step 4: the image passes `task test:image` against a real vault; it still has to be deployed in Dokploy.
 
 Checked against the code of Dokploy v0.32.2 (commit `9c7844a`) and `pass-cli` 2.8.2 (commit `45a4ae3`). Access to Proton was tested with a real account on December 31, 2026 (results under step 0).
 
@@ -163,17 +163,20 @@ Dokploy's client is copied into `test/vendor` with its version and its Apache 2.
   ```
   The second command restarts the Dokploy UI. The built-in updater changes the service image without touching its networks; after a reinstall it would have to be run again.
 - **Proton permissions.** A token with the `viewer` role, limited to the `Dokploy` vault.
-- **The initial secret.** The Proton token and the bridge token have to live somewhere: in the service's variables, hence in Dokploy. A server administrator can read them. The gain is having a single read-only, revocable credential there instead of every secret.
-- **Expiration.** One year at most. Set a reminder one month ahead: renewing invalidates the old token immediately.
-- **Container.** Non-root user, code owned by root, read-only filesystem, no capability, `pass-cli` session in `tmpfs`, telemetry off, pinned binary with a verified checksum.
-- **Processes.** The token is passed through an environment variable, never as an argument.
+- **The initial secrets.** The Proton token and the bridge token live in files on the server, outside Dokploy, readable by root and by the container's group. As variables, they would be in Dokploy's database, in a `.env` file, in its backups and in `docker inspect`. Dokploy still stores its own copy of the bridge token, unencrypted, in its database: useless without access to the `dokploy-secrets` network.
+- **What remains on the server.** Dokploy writes the resolved secrets to disk (a `.env` file for a Compose service) at each deployment, and its backups include them. The gain is a single place to manage and revoke secrets, not a server without secrets.
+- **Dokploy's own secrets.** Old installations keep a public database password and authentication secret, even after an upgrade ([CVE-2026-24840](https://www.tenable.com/cve/CVE-2026-24840)). They must be migrated first: see the README.
+- **Insisting clients.** After a failure, the bridge waits 5 s before calling Proton again, then twice as long each time, up to a minute. Without this, a revoked token would send one login attempt to Proton per request.
+- **Expiration.** One year at most. Set a reminder one month ahead: renewing invalidates the old token immediately. The bridge reads the file again at each login, so a new token needs no restart.
+- **Container.** Non-root user, code owned by root, read-only filesystem, no capability, `pass-cli` session in `tmpfs`, telemetry off, binary and base images pinned by checksum, size-limited logs.
+- **Processes.** The token is passed to `pass-cli login` only, through an environment variable, never as an argument.
 - **Logs.** Paths, status codes and durations. Never a value, nor the raw output of `pass-cli`. A test checks this.
 - **Proton outage.** The deployment fails with a 503. Running applications are not affected.
 
 | Variable | Purpose | Default |
 |---|---|---|
-| `BRIDGE_TOKEN` | token entered in Dokploy, at least 32 characters | required |
-| `PROTON_PASS_PERSONAL_ACCESS_TOKEN` | Proton token | required |
+| `BRIDGE_TOKEN` or `BRIDGE_TOKEN_FILE` | token entered in Dokploy, random, at least 32 characters | required |
+| `PROTON_PASS_PERSONAL_ACCESS_TOKEN` or `…_FILE` | Proton token | required |
 | `PROTON_VAULT_NAME` | vault to expose | `Dokploy` |
 | `KV_MOUNT` | "KV Mount" in Dokploy | `secret` |
 | `CACHE_TTL_SECONDS` | freshness of the secrets | `30` |
@@ -207,7 +210,7 @@ Anonymized fixture: `test/fixtures/item-list.json`.
 
 **3. `pass-cli` adapter** (done), with `FakePassCli`, caching and logging in again. *Done when* the `SecretSource` contract passes against both adapters, then against the real vault.
 
-**4. Container** (written, not deployed yet): Dockerfile, `compose.yaml`, dedicated network. If the image is published, it will bundle `pass-cli`, which is under GPL v3: include its license and a link to the sources of the exact version. *Done when* the test button is green in Dokploy, and a container on `dokploy-network` cannot reach the bridge.
+**4. Container** (tested, not deployed yet): Dockerfile, `compose.yaml`, dedicated network. If the image is published, it will bundle `pass-cli`, which is under GPL v3: include its license and a link to the sources of the exact version. *Done when* the test button is green in Dokploy, and a container on `dokploy-network` cannot reach the bridge.
 
 **5. Migration** of a low-stakes application, then of the others one by one. *Done when* a real deployment has read its secrets from Proton Pass, and a deployment with a revoked token fails clearly.
 

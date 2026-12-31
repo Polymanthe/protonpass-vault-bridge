@@ -5,11 +5,20 @@ services:
     build: .
     image: protonpass-vault-bridge
     environment:
-      BRIDGE_TOKEN: ${BRIDGE_TOKEN:?}
-      PROTON_PASS_PERSONAL_ACCESS_TOKEN: ${PROTON_PASS_PERSONAL_ACCESS_TOKEN:?}
+      BRIDGE_TOKEN_FILE: /run/secrets/bridge-token
+      PROTON_PASS_PERSONAL_ACCESS_TOKEN_FILE: /run/secrets/proton-token
       PROTON_VAULT_NAME: ${PROTON_VAULT_NAME:-}
       KV_MOUNT: ${KV_MOUNT:-}
       CACHE_TTL_SECONDS: ${CACHE_TTL_SECONDS:-}
+    # Both tokens stay in files on the server. As variables, they would end up in Dokploy's database,
+    # in a .env file, in Dokploy's backups and in `docker inspect`.
+    volumes:
+      - type: bind
+        source: ${SECRETS_DIR:-/etc/protonpass-vault-bridge}
+        target: /run/secrets
+        read_only: true
+        bind:
+          create_host_path: false
     networks:
       dokploy-secrets:
         aliases:
@@ -24,6 +33,11 @@ services:
       - no-new-privileges:true
     init: true
     restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
 
 networks:
   dokploy-secrets:

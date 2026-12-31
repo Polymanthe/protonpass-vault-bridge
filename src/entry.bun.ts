@@ -1,4 +1,5 @@
 /** Composition root for Bun. */
+import { readFileSync } from "node:fs";
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -15,7 +16,7 @@ const logger = createJsonLogger();
 
 const readConfig = (): Config => {
   try {
-    return loadConfig(process.env);
+    return loadConfig(process.env, (path) => readFileSync(path, "utf8"));
   } catch (error) {
     logger.error("invalid_configuration", { message: (error as Error).message });
     process.exit(1);
@@ -28,16 +29,16 @@ const sessionDir = await mkdtemp(join(tmpdir(), "protonpass-vault-bridge-"));
 const source = new CachedSecretSource({
   source: new PassCliSecretSource({
     runner: new BunCommandRunner("pass-cli", createPassCliEnv(process.env, sessionDir)),
-    vaultName: config.PROTON_VAULT_NAME,
-    personalAccessToken: config.PROTON_PASS_PERSONAL_ACCESS_TOKEN,
+    vaultName: config.vaultName,
+    readToken: config.readProtonToken,
   }),
-  ttlMs: config.CACHE_TTL_SECONDS * 1000,
+  ttlMs: config.cacheTtlSeconds * 1000,
 });
 
-const app = createApp({ source, logger, token: config.BRIDGE_TOKEN, mount: config.KV_MOUNT });
+const app = createApp({ source, logger, token: config.bridgeToken, mount: config.kvMount });
 
 const server = Bun.serve({
-  port: config.PORT,
+  port: config.port,
   fetch: app.fetch,
   // Bun's default, 10 s, would cut a request off before the app's own 12 s deadline.
   idleTimeout: 30,

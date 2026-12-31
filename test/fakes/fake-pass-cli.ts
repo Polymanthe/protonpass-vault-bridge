@@ -28,6 +28,7 @@ export class FakePassCli implements CommandRunner {
   readonly #items: string;
   #localSession = false;
   #serverSession = false;
+  #token = VALID_TOKEN;
 
   tokenRevoked = false;
   offline = false;
@@ -42,6 +43,12 @@ export class FakePassCli implements CommandRunner {
 
   /** What happens after 2 h, or when the token is replaced: the local session stays. */
   expireSession() {
+    this.#serverSession = false;
+  }
+
+  /** `pat renew`: the old token and its sessions stop working at once. */
+  replaceToken(token: string) {
+    this.#token = token;
     this.#serverSession = false;
   }
 
@@ -66,7 +73,7 @@ export class FakePassCli implements CommandRunner {
       case "login":
         if (this.#localSession) return fail("Error: Already authenticated\n");
         if (this.offline) return fail(LOGIN_OFFLINE);
-        if (this.tokenRevoked || env?.PROTON_PASS_PERSONAL_ACCESS_TOKEN !== VALID_TOKEN) {
+        if (this.tokenRevoked || env?.PROTON_PASS_PERSONAL_ACCESS_TOKEN !== this.#token) {
           return fail(LOGIN_REFUSED);
         }
         this.#localSession = true;
