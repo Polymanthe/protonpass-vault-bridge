@@ -25,6 +25,14 @@ tasks:
       - docker build --target proton-test --tag protonpass-vault-bridge:proton-test .
       - docker run --rm --env PROTON_PASS_PERSONAL_ACCESS_TOKEN protonpass-vault-bridge:proton-test
 
+  test:image:
+    desc: Start the final image as in production and check it against a real Proton vault (see the README)
+    preconditions:
+      - sh: test -n "$PROTON_PASS_PERSONAL_ACCESS_TOKEN"
+        msg: PROTON_PASS_PERSONAL_ACCESS_TOKEN is not set
+    cmds:
+      - sh test/proton/image.sh
+
   typecheck:
     desc: Check types
     cmds:

@@ -1,0 +1,30 @@
+# No published port and no domain: only containers on the "dokploy-secrets" network can reach the
+# bridge. Create that network and attach Dokploy to it first, see the README.
+services:
+  bridge:
+    build: .
+    image: protonpass-vault-bridge
+    environment:
+      BRIDGE_TOKEN: ${BRIDGE_TOKEN:?}
+      PROTON_PASS_PERSONAL_ACCESS_TOKEN: ${PROTON_PASS_PERSONAL_ACCESS_TOKEN:?}
+      PROTON_VAULT_NAME: ${PROTON_VAULT_NAME:-}
+      KV_MOUNT: ${KV_MOUNT:-}
+      CACHE_TTL_SECONDS: ${CACHE_TTL_SECONDS:-}
+    networks:
+      dokploy-secrets:
+        aliases:
+          - protonpass-vault-bridge
+    read_only: true
+    # pass-cli's session, in memory only.
+    tmpfs:
+      - /tmp:size=64m,mode=1777,noexec,nosuid,nodev
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    init: true
+    restart: unless-stopped
+
+networks:
+  dokploy-secrets:
+    external: true

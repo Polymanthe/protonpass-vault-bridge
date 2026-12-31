@@ -9,7 +9,43 @@ DB_PASSWORD=${{vault.proton.apps/n8n:DB_PASSWORD}}
 ```
 
 > [!WARNING]
-> **Work in progress, not usable yet.** The bridge reads Proton Pass and serves the Vault API, but the Docker image is still to come: see the [plan](docs/plan.md).
+> **Young project.** It works against a real Proton vault, but has not been used in production yet: see the [plan](docs/plan.md).
+
+## Deploying with Dokploy
+
+The bridge must run on the same Docker Swarm as Dokploy.
+
+1. **Proton.** Create a dedicated vault, then a token that can only read it:
+
+   ```sh
+   pass-cli vault create --name Dokploy
+   pass-cli pat create --name dokploy --expiration 1y
+   pass-cli pat access grant --pat-name dokploy --vault-name Dokploy --role viewer
+   ```
+
+2. **Network.** On the Dokploy server, create a network reserved for Dokploy and the bridge. `dokploy-network` would let your applications reach the bridge too. The second command restarts the Dokploy UI.
+
+   ```sh
+   docker network create --driver overlay --attachable dokploy-secrets
+   docker service update --network-add dokploy-secrets dokploy
+   ```
+
+3. **Bridge.** In Dokploy, create a *Docker Compose* service from this repository, with `compose.yaml` as its compose path. Set `BRIDGE_TOKEN` (`openssl rand -hex 32`) and `PROTON_PASS_PERSONAL_ACCESS_TOKEN` in its environment, and deploy it. Do not add a domain: Dokploy would attach the bridge to `dokploy-network`.
+
+4. **Provider.** In *Settings → Secrets*, add a *HashiCorp Vault / OpenBao* provider:
+
+   | Field | Value |
+   |---|---|
+   | Name | `proton` |
+   | Vault URL | `http://protonpass-vault-bridge:8200` |
+   | Token | the value of `BRIDGE_TOKEN` |
+   | KV Mount | `secret` |
+
+   *Test Connection* succeeds only if the bridge can read the vault. On failure, the reason is in the bridge's logs.
+
+The Proton token expires after a year at most. Renewing it (`pass-cli pat renew`) keeps its access but invalidates the old value at once: update the variable and redeploy the bridge.
+
+To separate environments, deploy one bridge per vault. Each needs its own tokens and its own network alias in `compose.yaml`.
 
 ## Organizing the vault
 
@@ -63,7 +99,10 @@ No Proton account is needed. The tests have Dokploy's real Vault client call the
 
 ### Testing against Proton
 
-`task test:proton` runs the adapter against a real vault, in a container. Run it before upgrading `pass-cli`.
+Two tasks use a real vault, in containers. Run them before upgrading `pass-cli`:
+
+- `task test:proton` checks the `pass-cli` adapter;
+- `task test:image` starts the final image from `compose.yaml` and checks it, isolation included.
 
 Create the test vault once, with [`pass-cli`](https://protonpass.github.io/pass-cli/) logged in to your account:
 
@@ -73,11 +112,17 @@ echo '{"title":"blog","note":"","extra_fields":[{"kind":"hidden","title":"DB_PAS
 echo '{"title":"n8n","note":"","extra_fields":[{"kind":"hidden","title":"DB_PASSWORD","value":"fake-password-2"}]}' | pass-cli item create note --vault-name BridgeContract --folder-id "$(pass-cli folder create --vault-name BridgeContract --name apps)" --from-template -
 ```
 
-Then create a token limited to that vault, and pass it to the task through the environment:
+Then create a token limited to that vault:
 
 ```sh
 pass-cli pat create --name bridge-contract --expiration 1d
 pass-cli pat access grant --pat-name bridge-contract --vault-name BridgeContract --role viewer
+```
+
+Pass it to the task through the environment. This renews it on the way, so that it is never displayed:
+
+```sh
+PROTON_PASS_PERSONAL_ACCESS_TOKEN="$(pass-cli pat renew --pat-name bridge-contract --expiration 1d | grep -oE 'pst_\S+')" task test:proton
 ```
 
 ## License

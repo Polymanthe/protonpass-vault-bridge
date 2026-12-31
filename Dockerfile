@@ -25,13 +25,30 @@ WORKDIR /app
 COPY --from=pass-cli /usr/local/bin/pass-cli /usr/local/bin/pass-cli
 # pass-cli verifies Proton's certificates with the system's.
 COPY --from=pass-cli /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
-COPY package.json bun.lock ./
+
+# --chmod, here and below: a checkout may be readable by its owner only. The files stay owned by
+# root, so the containers, which run as "bun", can read them but not change them.
+FROM oven/bun:1.3.13 AS dependencies
+WORKDIR /app
+COPY --chmod=555 package.json bun.lock ./
+RUN bun install --frozen-lockfile --production
 
 # Used by `task test:proton` only.
 FROM base AS proton-test
+COPY --chmod=555 package.json bun.lock tsconfig.json ./
 RUN bun install --frozen-lockfile
-COPY tsconfig.json ./
-COPY src src
-COPY test test
+COPY --chmod=555 src src
+COPY --chmod=555 test test
 USER bun
 CMD ["bun", "test", "./test/proton/pass-cli.proton.ts"]
+
+FROM base AS runtime
+ENV NODE_ENV=production
+COPY --from=dependencies /app/node_modules node_modules
+COPY --chmod=555 package.json ./
+COPY --chmod=555 src src
+USER bun
+EXPOSE 8200
+HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --start-interval=1s --retries=3 \
+  CMD ["bun", "-e", "process.exit((await fetch(`http://127.0.0.1:${process.env.PORT || 8200}/healthz`)).ok ? 0 : 1)"]
+CMD ["bun", "src/entry.bun.ts"]
